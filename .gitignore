@@ -46,3 +46,17 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Environment files
+.env
+.env.*
+
+# Older Flutter tooling output
+.flutter-plugins
+.packages
+
+# AI Blueprint local workflow files
+.agents/
+.claude/
+blueprint/
+CLAUDE.md
