@@ -24,6 +24,7 @@ void main() {
     );
     expect(find.text('Loading streaks'), findsOneWidget);
     expect(find.text('No streaks yet.'), findsNothing);
+    expect(find.text('Edit'), findsNothing);
     expect(_newStreakButton(tester).onPressed, isNull);
 
     load.complete(const <Definition>[]);
@@ -31,6 +32,7 @@ void main() {
 
     expect(find.text('Loading streaks'), findsNothing);
     expect(find.text('No streaks yet.'), findsOneWidget);
+    expect(find.text('Edit'), findsNothing);
     expect(_newStreakButton(tester).onPressed, isNotNull);
     expect(saves, 0);
   });
@@ -48,6 +50,7 @@ void main() {
 
     expect(find.text('The saved streaks could not be read.'), findsOneWidget);
     expect(find.text('No streaks yet.'), findsNothing);
+    expect(find.text('Edit'), findsNothing);
     expect(_newStreakButton(tester).onPressed, isNull);
     expect(saves, 0);
   });
@@ -140,6 +143,203 @@ void main() {
     expect(find.textContaining('Ends'), findsNothing);
     expect(stored, hasLength(1));
     expect(stored.single.endDate, isNull);
+    expect(stored.single.valueName, isNull);
+  });
+
+  testWidgets('a value name is saved and the count can move by one', (
+    tester,
+  ) async {
+    final stored = <Definition>[];
+
+    await _pumpStored(tester, stored);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('newStreak')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Value name (optional)'), findsOneWidget);
+    expect(_countButton(tester, 'Decrease times per day').onPressed, isNull);
+
+    await tester.enterText(find.byKey(const Key('streakName')), 'Read');
+    await tester.enterText(
+      find.byKey(const Key('streakValueName')),
+      '  pages ',
+    );
+    await tester.tap(find.byTooltip('Increase times per day'));
+    await tester.pump();
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('streakCount')))
+          .controller
+          ?.text,
+      '2',
+    );
+
+    await tester.tap(find.byTooltip('Decrease times per day'));
+    await tester.pump();
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('streakCount')))
+          .controller
+          ?.text,
+      '1',
+    );
+    expect(_countButton(tester, 'Decrease times per day').onPressed, isNull);
+
+    await tester.tap(find.byTooltip('Increase times per day'));
+    await tester.pump();
+    await tester.ensureVisible(find.byKey(const Key('saveStreak')));
+    await tester.tap(find.byKey(const Key('saveStreak')));
+    await tester.pumpAndSettle();
+
+    expect(stored, hasLength(1));
+    expect(stored.single.valueName, 'pages');
+    expect(stored.single.schedule, const DailySchedule(2));
+  });
+
+  testWidgets('an edit renames a streak and keeps the creation floor', (
+    tester,
+  ) async {
+    final stored = [
+      _made(
+        schedule: const DailySchedule(2),
+        valueName: 'pages',
+        endDate: DateTime.utc(2026, 12, 31),
+      ),
+    ];
+
+    await _pumpStored(tester, stored);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Edit streak'), findsOneWidget);
+    expect(find.text('Ends 2026-12-31'), findsOneWidget);
+    expect(find.text('pages'), findsOneWidget);
+    expect(find.text('End date (optional)'), findsNothing);
+    expect(_countButton(tester, 'Decrease times per day').onPressed, isNull);
+
+    await tester.enterText(
+      find.byKey(const Key('editStreakName')),
+      'Read nightly',
+    );
+    await tester.tap(find.byTooltip('Increase times per day'));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('saveStreakEdit')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Read nightly'), findsOneWidget);
+    expect(find.text('Daily, 3 times per day'), findsOneWidget);
+    expect(stored.single.valueName, 'pages');
+    expect(stored.single.endDate, DateTime.utc(2026, 12, 31));
+    expect(stored.single.schedule, const DailySchedule(3));
+
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Decrease times per day'));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('saveStreakEdit')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Daily, 2 times per day'), findsOneWidget);
+    expect(stored.single.schedule, const DailySchedule(2));
+
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('editStreakCount')), '1');
+    await tester.tap(find.byKey(const Key('saveStreakEdit')));
+    await tester.pump();
+
+    expect(find.text('Enter at least 2.'), findsOneWidget);
+    expect(find.text('Edit streak'), findsOneWidget);
+    expect(stored.single.schedule, const DailySchedule(2));
+
+    await tester.enterText(find.byKey(const Key('editStreakName')), '');
+    await tester.tap(find.byKey(const Key('saveStreakEdit')));
+    await tester.pump();
+
+    expect(find.text('Enter a name.'), findsOneWidget);
+    expect(find.text('Edit streak'), findsOneWidget);
+  });
+
+  testWidgets('too few weekdays stay on the edit screen', (tester) async {
+    final stored = [
+      _made(
+        schedule: WeeklySpecificDaysSchedule(const [
+          WeekdayCount(weekday: Weekday.monday, requiredCount: 1),
+          WeekdayCount(weekday: Weekday.wednesday, requiredCount: 2),
+        ]),
+      ),
+    ];
+
+    await _pumpStored(tester, stored);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    final wednesday = find.widgetWithText(CheckboxListTile, 'Wednesday');
+    await tester.ensureVisible(wednesday);
+    await tester.tap(wednesday);
+    await tester.pump();
+    final save = find.byKey(const Key('saveStreakEdit'));
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pump();
+
+    expect(find.text('Select at least 2 days.'), findsOneWidget);
+    expect(find.text('Edit streak'), findsOneWidget);
+    expect(stored.single.schedule, isA<WeeklySpecificDaysSchedule>());
+    expect(
+      (stored.single.schedule as WeeklySpecificDaysSchedule).days,
+      hasLength(2),
+    );
+  });
+
+  testWidgets('an unchanged edit does not write', (tester) async {
+    final stored = [_made(schedule: const DailySchedule(1))];
+    var saves = 0;
+
+    await tester.pumpWidget(
+      StreakApp(
+        loadDefinitions: () async => List<Definition>.of(stored),
+        saveDefinitions: (_) async => saves += 1,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('saveStreakEdit')));
+    await tester.pumpAndSettle();
+
+    expect(saves, 0);
+    expect(find.text('Edit streak'), findsNothing);
+    expect(find.text('Read'), findsOneWidget);
+  });
+
+  testWidgets('a failed edit save stays on the form', (tester) async {
+    final stored = [_made(schedule: const DailySchedule(1))];
+    final reported = <FlutterErrorDetails>[];
+    final previous = FlutterError.onError;
+    FlutterError.onError = reported.add;
+
+    await tester.pumpWidget(
+      StreakApp(
+        loadDefinitions: () async => List<Definition>.of(stored),
+        saveDefinitions: (_) async => throw StateError('disk'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('editStreakName')),
+      'Read nightly',
+    );
+    await tester.tap(find.byKey(const Key('saveStreakEdit')));
+    await tester.pump();
+
+    expect(find.text('The streak could not be saved.'), findsOneWidget);
+    expect(find.text('Edit streak'), findsOneWidget);
+    expect(reported, hasLength(1));
+    FlutterError.onError = previous;
   });
 }
 
@@ -164,6 +364,14 @@ TextButton _newStreakButton(WidgetTester tester) {
   );
 }
 
+IconButton _countButton(WidgetTester tester, String tooltip) {
+  return tester.widget<IconButton>(
+    find.byWidgetPredicate(
+      (widget) => widget is IconButton && widget.tooltip == tooltip,
+    ),
+  );
+}
+
 Future<void> _pumpStored(WidgetTester tester, List<Definition> stored) {
   return tester.pumpWidget(
     StreakApp(
@@ -175,4 +383,22 @@ Future<void> _pumpStored(WidgetTester tester, List<Definition> stored) {
       },
     ),
   );
+}
+
+Definition _made({
+  required Schedule schedule,
+  String name = 'Read',
+  String? valueName,
+  DateTime? endDate,
+}) {
+  final result = Definition.create(
+    name: name,
+    schedule: schedule,
+    valueName: valueName,
+    endDate: endDate,
+    now: () => DateTime.utc(2026, 11, 24, 15, 4, 5),
+    newId: () => 'abc123abc123abc123abc123abc123ab',
+  );
+  expect(result, isA<DefinitionCreated>());
+  return (result as DefinitionCreated).definition;
 }

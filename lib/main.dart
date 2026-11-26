@@ -105,6 +105,21 @@ class _StreakHomeState extends State<_StreakHome> {
     }
   }
 
+  Future<void> _openEdit(Definition definition) async {
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (context) => _EditStreakForm(
+          definition: definition,
+          existing: _definitions,
+          saveDefinitions: widget.saveDefinitions,
+        ),
+      ),
+    );
+    if (saved == true) {
+      await _reload();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final ready = _load == _HomeLoad.ready;
@@ -164,6 +179,11 @@ class _StreakHomeState extends State<_StreakHome> {
                   Text(_describeSchedule(definition.schedule)),
                   if (definition.endDate != null)
                     Text('Ends ${_formatEndDate(definition.endDate!)}'),
+                  TextButton(
+                    key: ValueKey('edit-${definition.id}'),
+                    onPressed: () => _openEdit(definition),
+                    child: const Text('Edit'),
+                  ),
                 ],
               ),
             );
@@ -189,10 +209,12 @@ class _StreakForm extends StatefulWidget {
 
 class _StreakFormState extends State<_StreakForm> {
   final _name = TextEditingController();
+  final _valueName = TextEditingController();
   final _count = TextEditingController(text: '1');
   final _endDate = TextEditingController();
   final _nameFocus = FocusNode();
   final _dayCounts = <Weekday, TextEditingController>{};
+  final _retiredCounts = <TextEditingController>[];
 
   var _repeat = _Repeat.daily;
   var _placement = _Placement.anyDays;
@@ -215,10 +237,14 @@ class _StreakFormState extends State<_StreakForm> {
   void dispose() {
     _name.removeListener(_onNameEdited);
     _name.dispose();
+    _valueName.dispose();
     _count.dispose();
     _endDate.dispose();
     _nameFocus.dispose();
     for (final controller in _dayCounts.values) {
+      controller.dispose();
+    }
+    for (final controller in _retiredCounts) {
       controller.dispose();
     }
     super.dispose();
@@ -239,7 +265,8 @@ class _StreakFormState extends State<_StreakForm> {
       if (selected) {
         _dayCounts[weekday] = TextEditingController(text: '1');
       } else {
-        _dayCounts.remove(weekday)?.dispose();
+        final removed = _dayCounts.remove(weekday);
+        if (removed != null) _retiredCounts.add(removed);
         _dayErrors.remove(weekday);
       }
     });
@@ -295,6 +322,7 @@ class _StreakFormState extends State<_StreakForm> {
 
     final result = Definition.create(
       name: _name.text,
+      valueName: _valueName.text,
       schedule: _schedule(),
       endDate: _pickedEndDate,
     );
@@ -385,6 +413,12 @@ class _StreakFormState extends State<_StreakForm> {
       DefinitionValidationCode.countBelowOne ||
       DefinitionValidationCode.weekdayCountBelowOne => 'Enter at least 1.',
       DefinitionValidationCode.noWeekdays => 'Select at least one day.',
+      DefinitionValidationCode.scheduleShapeChanged =>
+        'Keep the same schedule.',
+      DefinitionValidationCode.belowBaseline =>
+        'Enter at least the starting number.',
+      DefinitionValidationCode.fewerWeekdaysThanBaseline =>
+        'Select at least the starting number of days.',
     };
   }
 
@@ -404,6 +438,15 @@ class _StreakFormState extends State<_StreakForm> {
             decoration: InputDecoration(
               labelText: 'I want to focus on...',
               errorText: _nameError,
+            ),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            key: const Key('streakValueName'),
+            controller: _valueName,
+            decoration: const InputDecoration(
+              labelText: 'Value name (optional)',
+              helperText: 'Leave blank when this streak has no number.',
             ),
           ),
           const SizedBox(height: 16),
@@ -442,21 +485,15 @@ class _StreakFormState extends State<_StreakForm> {
           ],
           if (showCount) ...[
             const SizedBox(height: 16),
-            TextField(
-              key: const Key('streakCount'),
+            _countEditor(
               controller: _count,
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(
-                labelText: _repeat == _Repeat.daily
-                    ? 'Times per day'
-                    : 'Times per week',
-                errorText: _countError,
-              ),
-              onChanged: (_) {
-                if (_countError != null) {
-                  setState(() => _countError = null);
-                }
-              },
+              fieldKey: const Key('streakCount'),
+              label: _repeat == _Repeat.daily
+                  ? 'Times per day'
+                  : 'Times per week',
+              errorText: _countError,
+              floor: 1,
+              onEdited: () => setState(() => _countError = null),
             ),
           ],
           if (_repeat == _Repeat.weekly &&
@@ -526,22 +563,357 @@ class _StreakFormState extends State<_StreakForm> {
           onChanged: (value) => _toggleDay(weekday, value ?? false),
         ),
         if (selected && controller != null)
-          TextField(
+          _countEditor(
             controller: controller,
-            keyboardType: TextInputType.number,
-            decoration: InputDecoration(
-              labelText: 'Times on ${_weekdayName(weekday)}',
-              errorText: _dayErrors[weekday],
-            ),
-            onChanged: (_) {
-              if (_dayErrors.containsKey(weekday)) {
-                setState(() => _dayErrors.remove(weekday));
-              }
-            },
+            label: 'Times on ${_weekdayName(weekday)}',
+            errorText: _dayErrors[weekday],
+            floor: 1,
+            onEdited: () => setState(() => _dayErrors.remove(weekday)),
           ),
       ],
     );
   }
+}
+
+class _EditStreakForm extends StatefulWidget {
+  const _EditStreakForm({
+    required this.definition,
+    required this.existing,
+    required this.saveDefinitions,
+  });
+
+  final Definition definition;
+  final List<Definition> existing;
+  final Future<void> Function(List<Definition> definitions) saveDefinitions;
+
+  @override
+  State<_EditStreakForm> createState() => _EditStreakFormState();
+}
+
+class _EditStreakFormState extends State<_EditStreakForm> {
+  late final TextEditingController _name;
+  late final FocusNode _nameFocus;
+  TextEditingController? _count;
+  final _dayCounts = <Weekday, TextEditingController>{};
+  final _retiredCounts = <TextEditingController>[];
+
+  var _saving = false;
+  var _seenName = '';
+  String? _nameError;
+  String? _countError;
+  String? _daysError;
+  String? _saveError;
+  var _dayErrors = <Weekday, String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    final definition = widget.definition;
+    _name = TextEditingController(text: definition.name);
+    _seenName = definition.name;
+    _nameFocus = FocusNode();
+    _name.addListener(_onNameEdited);
+    switch (definition.schedule) {
+      case DailySchedule(:final dailyCount):
+        _count = TextEditingController(text: '$dailyCount');
+      case WeeklyAnyDaysSchedule(:final weeklyCount):
+        _count = TextEditingController(text: '$weeklyCount');
+      case WeeklySpecificDaysSchedule(:final days):
+        for (final day in days) {
+          _dayCounts[day.weekday] = TextEditingController(
+            text: '${day.requiredCount}',
+          );
+        }
+    }
+  }
+
+  @override
+  void dispose() {
+    _name.removeListener(_onNameEdited);
+    _name.dispose();
+    _nameFocus.dispose();
+    _count?.dispose();
+    for (final controller in _dayCounts.values) {
+      controller.dispose();
+    }
+    for (final controller in _retiredCounts) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  void _onNameEdited() {
+    final current = _name.text;
+    if (current == _seenName) return;
+    _seenName = current;
+    if (_nameError != null) {
+      setState(() => _nameError = null);
+    }
+  }
+
+  int _floorFor(Weekday? weekday) {
+    final baseline = widget.definition.baselineSchedule;
+    if (weekday != null && baseline is WeeklySpecificDaysSchedule) {
+      for (final day in baseline.days) {
+        if (day.weekday == weekday) return day.requiredCount;
+      }
+      return 1;
+    }
+    return switch (baseline) {
+      DailySchedule(:final dailyCount) => dailyCount,
+      WeeklyAnyDaysSchedule(:final weeklyCount) => weeklyCount,
+      WeeklySpecificDaysSchedule() => 1,
+    };
+  }
+
+  int get _minimumDays {
+    final baseline = widget.definition.baselineSchedule;
+    if (baseline is! WeeklySpecificDaysSchedule) return 1;
+    return baseline.days.length;
+  }
+
+  void _toggleDay(Weekday weekday, bool selected) {
+    setState(() {
+      _daysError = null;
+      if (selected) {
+        _dayCounts[weekday] = TextEditingController(text: '1');
+      } else {
+        final removed = _dayCounts.remove(weekday);
+        if (removed != null) _retiredCounts.add(removed);
+        _dayErrors.remove(weekday);
+      }
+    });
+  }
+
+  Schedule _schedule() {
+    final count = _count;
+    return switch (widget.definition.schedule) {
+      DailySchedule() => DailySchedule(int.tryParse(count!.text.trim()) ?? 0),
+      WeeklyAnyDaysSchedule() => WeeklyAnyDaysSchedule(
+        int.tryParse(count!.text.trim()) ?? 0,
+      ),
+      WeeklySpecificDaysSchedule() => WeeklySpecificDaysSchedule([
+        for (final weekday in Weekday.values)
+          if (_dayCounts[weekday] case final controller?)
+            WeekdayCount(
+              weekday: weekday,
+              requiredCount: int.tryParse(controller.text.trim()) ?? 0,
+            ),
+      ]),
+    };
+  }
+
+  Future<void> _submit() async {
+    if (_saving) return;
+
+    final result = widget.definition.revise(
+      name: _name.text,
+      schedule: _schedule(),
+    );
+    if (result is DefinitionReviseRejected) {
+      setState(() {
+        _nameError = _errorText(result, DefinitionValidationCode.emptyName);
+        _countError = _singleCountError(result);
+        _daysError = _daysErrorText(result);
+        _dayErrors = _weekdayErrors(result);
+        _saveError = null;
+      });
+      if (_nameError != null) {
+        _nameFocus.requestFocus();
+      }
+      return;
+    }
+
+    final revised = (result as DefinitionRevised).definition;
+    if (identical(revised, widget.definition)) {
+      if (!mounted) return;
+      Navigator.of(context).pop(false);
+      return;
+    }
+
+    setState(() => _saving = true);
+    try {
+      await widget.saveDefinitions([
+        for (final definition in widget.existing)
+          if (definition.id == widget.definition.id) revised else definition,
+      ]);
+    } catch (error, stackTrace) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _saveError = 'The streak could not be saved.';
+        });
+      }
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'streak form',
+          context: ErrorDescription('while saving a streak definition'),
+        ),
+      );
+      return;
+    }
+    if (!mounted) return;
+    Navigator.of(context).pop(true);
+  }
+
+  String? _errorText(
+    DefinitionReviseRejected result,
+    DefinitionValidationCode code,
+  ) {
+    for (final error in result.errors) {
+      if (error.code == code) return 'Enter a name.';
+    }
+    return null;
+  }
+
+  String? _singleCountError(DefinitionReviseRejected result) {
+    if (widget.definition.schedule is WeeklySpecificDaysSchedule) return null;
+    for (final error in result.errors) {
+      if (error.code == DefinitionValidationCode.countBelowOne ||
+          error.code == DefinitionValidationCode.belowBaseline) {
+        return 'Enter at least ${_floorFor(null)}.';
+      }
+    }
+    return null;
+  }
+
+  String? _daysErrorText(DefinitionReviseRejected result) {
+    for (final error in result.errors) {
+      if (error.code == DefinitionValidationCode.fewerWeekdaysThanBaseline) {
+        final count = _minimumDays;
+        return count == 1
+            ? 'Select at least 1 day.'
+            : 'Select at least $count days.';
+      }
+    }
+    return null;
+  }
+
+  Map<Weekday, String> _weekdayErrors(DefinitionReviseRejected result) {
+    final selected = [
+      for (final weekday in Weekday.values)
+        if (_dayCounts.containsKey(weekday)) weekday,
+    ];
+    final errors = <Weekday, String>{};
+    for (final error in result.errors) {
+      final index = error.dayIndex;
+      if (index == null || index < 0 || index >= selected.length) continue;
+      if (error.code != DefinitionValidationCode.weekdayCountBelowOne &&
+          error.code != DefinitionValidationCode.belowBaseline) {
+        continue;
+      }
+      final weekday = selected[index];
+      errors[weekday] = 'Enter at least ${_floorFor(weekday)}.';
+    }
+    return errors;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final definition = widget.definition;
+    final schedule = definition.schedule;
+    final showCount = schedule is! WeeklySpecificDaysSchedule;
+    final count = _count;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Edit streak')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          TextField(
+            key: const Key('editStreakName'),
+            controller: _name,
+            focusNode: _nameFocus,
+            decoration: InputDecoration(
+              labelText: 'I want to focus on...',
+              errorText: _nameError,
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Text('Schedule'),
+          const SizedBox(height: 8),
+          Text(_shapeWords(schedule)),
+          if (showCount && count != null) ...[
+            const SizedBox(height: 16),
+            _countEditor(
+              controller: count,
+              fieldKey: const Key('editStreakCount'),
+              label: schedule is DailySchedule
+                  ? 'Times per day'
+                  : 'Times per week',
+              errorText: _countError,
+              floor: _floorFor(null),
+              onEdited: () => setState(() => _countError = null),
+            ),
+          ],
+          if (schedule is WeeklySpecificDaysSchedule) ...[
+            const SizedBox(height: 16),
+            const Text('Days'),
+            for (final weekday in Weekday.values) _dayRow(weekday),
+            if (_daysError != null)
+              Text(
+                _daysError!,
+                style: const TextStyle(color: StreakColors.paleOrange),
+              ),
+          ],
+          if (definition.endDate != null) ...[
+            const SizedBox(height: 16),
+            Text('Ends ${_formatEndDate(definition.endDate!)}'),
+          ],
+          if (definition.valueName != null) ...[
+            const SizedBox(height: 16),
+            Text(definition.valueName!),
+          ],
+          if (_saveError != null) ...[
+            const SizedBox(height: 16),
+            Text(
+              _saveError!,
+              style: const TextStyle(color: StreakColors.paleOrange),
+            ),
+          ],
+          const SizedBox(height: 24),
+          FilledButton(
+            key: const Key('saveStreakEdit'),
+            onPressed: _saving ? null : _submit,
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _dayRow(Weekday weekday) {
+    final selected = _dayCounts.containsKey(weekday);
+    final controller = _dayCounts[weekday];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          value: selected,
+          title: Text(_weekdayName(weekday)),
+          onChanged: (value) => _toggleDay(weekday, value ?? false),
+        ),
+        if (selected && controller != null)
+          _countEditor(
+            controller: controller,
+            label: 'Times on ${_weekdayName(weekday)}',
+            errorText: _dayErrors[weekday],
+            floor: _floorFor(weekday),
+            onEdited: () => setState(() => _dayErrors.remove(weekday)),
+          ),
+      ],
+    );
+  }
+}
+
+String _shapeWords(Schedule schedule) {
+  return switch (schedule) {
+    DailySchedule() => 'Daily',
+    WeeklyAnyDaysSchedule() => 'Weekly, any days',
+    WeeklySpecificDaysSchedule() => 'Weekly',
+  };
 }
 
 String _describeSchedule(Schedule schedule) {
@@ -556,6 +928,56 @@ String _describeSchedule(Schedule schedule) {
 }
 
 String _timesPhrase(int count) => '$count ${count == 1 ? 'time' : 'times'}';
+
+String _countTooltip(String action, String label) {
+  final lowered = label[0].toLowerCase() + label.substring(1);
+  return '$action $lowered';
+}
+
+Widget _countEditor({
+  required TextEditingController controller,
+  required String label,
+  required String? errorText,
+  required int floor,
+  required VoidCallback onEdited,
+  Key? fieldKey,
+}) {
+  final parsed = int.tryParse(controller.text.trim());
+  final canDecrease = parsed != null && parsed > floor;
+  return Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      IconButton(
+        tooltip: _countTooltip('Decrease', label),
+        onPressed: canDecrease
+            ? () {
+                controller.text = '${parsed - 1}';
+                onEdited();
+              }
+            : null,
+        icon: const Icon(Icons.remove),
+      ),
+      Expanded(
+        child: TextField(
+          key: fieldKey,
+          controller: controller,
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(labelText: label, errorText: errorText),
+          onChanged: (_) => onEdited(),
+        ),
+      ),
+      IconButton(
+        tooltip: _countTooltip('Increase', label),
+        onPressed: () {
+          final next = parsed != null && parsed > 0 ? parsed + 1 : floor;
+          controller.text = '$next';
+          onEdited();
+        },
+        icon: const Icon(Icons.add),
+      ),
+    ],
+  );
+}
 
 DateTime _clampDate(DateTime value, DateTime first, DateTime last) {
   if (value.isBefore(first)) return first;

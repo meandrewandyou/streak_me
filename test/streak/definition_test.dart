@@ -5,6 +5,43 @@ import 'package:streak_me/streak/definition.dart';
 
 void main() {
   group('Definition.create', () {
+    test('stores the creation schedule and a trimmed value name', () {
+      final definition = _created(
+        Definition.create(
+          name: 'Read',
+          schedule: const DailySchedule(2),
+          valueName: '  pages ',
+          now: () => DateTime.utc(2026, 11, 24, 15, 4, 5),
+          newId: () => 'abc123abc123abc123abc123abc123ab',
+        ),
+      );
+
+      expect(definition.valueName, 'pages');
+      expect(definition.baselineSchedule, const DailySchedule(2));
+      expect(definition.toJson()['valueName'], 'pages');
+      expect(definition.toJson()['baselineSchedule'], {
+        'mode': 'daily',
+        'dailyCount': 2,
+      });
+      expect(_throughJson(definition), definition);
+    });
+
+    test('omits a blank value name', () {
+      for (final valueName in <String?>[null, '', '   ']) {
+        final definition = _created(
+          Definition.create(
+            name: 'Read',
+            schedule: const DailySchedule(1),
+            valueName: valueName,
+          ),
+        );
+
+        expect(definition.valueName, isNull);
+        expect(definition.baselineSchedule, definition.schedule);
+        expect(definition.toJson().containsKey('valueName'), isFalse);
+      }
+    });
+
     test('accepts a daily count of at least 1', () {
       final once = _created(
         Definition.create(name: 'Read', schedule: const DailySchedule(1)),
@@ -276,7 +313,7 @@ void main() {
         'name': ' Read ',
         'kind': 'habit',
         'notes': 'ignore me',
-        'valueName': 'pages',
+        'valueName': ' pages ',
         'extra': true,
         'schedule': {'mode': 'daily', 'dailyCount': 2, 'placement': 'ignored'},
       });
@@ -284,11 +321,57 @@ void main() {
       expect(definition.id, 'stored-id');
       expect(definition.name, ' Read ');
       expect(definition.schedule, const DailySchedule(2));
+      expect(definition.baselineSchedule, const DailySchedule(2));
+      expect(definition.valueName, ' pages ');
       expect(definition.createdAt, DateTime.utc(2026, 11, 24, 15, 4, 5));
       expect(definition.updatedAt, DateTime.utc(2026, 11, 25));
       expect(definition.toJson().containsKey('kind'), isFalse);
       expect(definition.toJson().containsKey('notes'), isFalse);
+      expect(definition.toJson()['valueName'], ' pages ');
+      expect(definition.toJson()['baselineSchedule'], {
+        'mode': 'daily',
+        'dailyCount': 2,
+      });
+    });
+
+    test('a feature 1 document uses its schedule as the baseline', () {
+      final definition = Definition.fromJson({
+        'id': 'stored-id',
+        'createdAt': '2026-11-24T15:04:05.000Z',
+        'updatedAt': '2026-11-24T15:04:05.000Z',
+        'name': 'Read',
+        'kind': 'open',
+        'notes': 'later',
+        'schedule': {
+          'mode': 'weekly',
+          'placement': 'anyDays',
+          'weeklyCount': 3,
+        },
+      });
+
+      expect(definition.baselineSchedule, const WeeklyAnyDaysSchedule(3));
+      expect(definition.valueName, isNull);
+      expect(definition.toJson().containsKey('kind'), isFalse);
+      expect(definition.toJson().containsKey('notes'), isFalse);
       expect(definition.toJson().containsKey('valueName'), isFalse);
+      expect(_throughJson(definition).baselineSchedule, definition.schedule);
+    });
+
+    test('roundtrips a baseline that differs from the current schedule', () {
+      final definition = Definition.fromJson({
+        'id': 'stored-id',
+        'createdAt': '2026-11-24T15:04:05.000Z',
+        'updatedAt': '2026-11-25T00:00:00.000Z',
+        'name': 'Read',
+        'valueName': 'pages',
+        'schedule': {'mode': 'daily', 'dailyCount': 4},
+        'baselineSchedule': {'mode': 'daily', 'dailyCount': 2},
+      });
+
+      expect(definition.schedule, const DailySchedule(4));
+      expect(definition.baselineSchedule, const DailySchedule(2));
+      expect(definition.valueName, 'pages');
+      expect(_throughJson(definition), definition);
     });
 
     test('rejects a document that is not a valid definition', () {
@@ -316,6 +399,10 @@ void main() {
         _document(endDate: '2026-02-31', includeEndDate: true),
         _document(endDate: '2026-2-01', includeEndDate: true),
         _document(endDate: 'yesterday', includeEndDate: true),
+        _document()..['valueName'] = '',
+        _document()..['valueName'] = '   ',
+        _document()..['valueName'] = 3,
+        _document()..['baselineSchedule'] = {'mode': 'daily', 'dailyCount': 0},
       ];
 
       for (final json in cases) {
@@ -339,6 +426,214 @@ void main() {
       );
 
       expect(definition.endDate, DateTime.utc(2024, 2, 29));
+    });
+  });
+
+  group('Definition.revise', () {
+    test('renames a definition and keeps its identity', () {
+      final created = _saved(
+        schedule: const DailySchedule(2),
+        endDate: DateTime.utc(2026, 12, 31),
+        valueName: 'pages',
+      );
+
+      final revised = _revised(
+        created.revise(
+          name: '  Read nightly ',
+          schedule: const DailySchedule(2),
+          now: () => DateTime.utc(2026, 11, 26, 8),
+        ),
+      );
+
+      expect(revised.name, 'Read nightly');
+      expect(revised.id, created.id);
+      expect(revised.createdAt, created.createdAt);
+      expect(revised.endDate, created.endDate);
+      expect(revised.valueName, 'pages');
+      expect(revised.baselineSchedule, created.baselineSchedule);
+      expect(revised.schedule, const DailySchedule(2));
+      expect(revised.updatedAt, DateTime.utc(2026, 11, 26, 8));
+    });
+
+    test('a daily count can rise and return to the baseline', () {
+      final created = _saved(schedule: const DailySchedule(2));
+      final raised = _revised(
+        created.revise(
+          name: 'Read',
+          schedule: const DailySchedule(5),
+          now: () => DateTime.utc(2026, 11, 26),
+        ),
+      );
+      final restored = _revised(
+        raised.revise(
+          name: 'Read',
+          schedule: const DailySchedule(2),
+          now: () => DateTime.utc(2026, 11, 27),
+        ),
+      );
+
+      expect(raised.schedule, const DailySchedule(5));
+      expect(raised.baselineSchedule, const DailySchedule(2));
+      expect(restored.schedule, const DailySchedule(2));
+      expect(restored.baselineSchedule, const DailySchedule(2));
+      expect(restored.updatedAt, DateTime.utc(2026, 11, 27));
+    });
+
+    test('a weekly count can rise and cannot go under the baseline', () {
+      final created = _saved(schedule: const WeeklyAnyDaysSchedule(3));
+
+      final raised = _revised(
+        created.revise(
+          name: 'Read',
+          schedule: const WeeklyAnyDaysSchedule(4),
+          now: () => DateTime.utc(2026, 11, 26),
+        ),
+      );
+      expect(raised.schedule, const WeeklyAnyDaysSchedule(4));
+      expect(raised.baselineSchedule, const WeeklyAnyDaysSchedule(3));
+
+      _expectReviseRejected(
+        created.revise(name: 'Read', schedule: const WeeklyAnyDaysSchedule(2)),
+        const [
+          DefinitionValidationError(DefinitionValidationCode.belowBaseline),
+        ],
+      );
+    });
+
+    test('specific days can add a weekday and drop one at the same count', () {
+      final created = _saved(schedule: _mondayAndWednesday());
+
+      final added = _revised(
+        created.revise(
+          name: 'Read',
+          schedule: WeeklySpecificDaysSchedule(const [
+            WeekdayCount(weekday: Weekday.friday, requiredCount: 1),
+            WeekdayCount(weekday: Weekday.monday, requiredCount: 1),
+            WeekdayCount(weekday: Weekday.wednesday, requiredCount: 2),
+          ]),
+          now: () => DateTime.utc(2026, 11, 26),
+        ),
+      );
+      expect((added.schedule as WeeklySpecificDaysSchedule).days, const [
+        WeekdayCount(weekday: Weekday.monday, requiredCount: 1),
+        WeekdayCount(weekday: Weekday.wednesday, requiredCount: 2),
+        WeekdayCount(weekday: Weekday.friday, requiredCount: 1),
+      ]);
+      expect(added.baselineSchedule, created.baselineSchedule);
+
+      final dropped = _revised(
+        created.revise(
+          name: 'Read',
+          schedule: WeeklySpecificDaysSchedule(const [
+            WeekdayCount(weekday: Weekday.friday, requiredCount: 4),
+            WeekdayCount(weekday: Weekday.monday, requiredCount: 1),
+          ]),
+          now: () => DateTime.utc(2026, 11, 27),
+        ),
+      );
+      expect((dropped.schedule as WeeklySpecificDaysSchedule).days, const [
+        WeekdayCount(weekday: Weekday.monday, requiredCount: 1),
+        WeekdayCount(weekday: Weekday.friday, requiredCount: 4),
+      ]);
+      expect(dropped.baselineSchedule, created.baselineSchedule);
+    });
+
+    test('rejects an empty name', () {
+      final created = _saved(schedule: const DailySchedule(1));
+
+      _expectReviseRejected(
+        created.revise(name: '   ', schedule: const DailySchedule(1)),
+        const [DefinitionValidationError(DefinitionValidationCode.emptyName)],
+      );
+    });
+
+    test('rejects a count under the baseline', () {
+      final created = _saved(schedule: const DailySchedule(2));
+
+      _expectReviseRejected(
+        created.revise(name: 'Read', schedule: const DailySchedule(1)),
+        const [
+          DefinitionValidationError(DefinitionValidationCode.belowBaseline),
+        ],
+      );
+    });
+
+    test('rejects a shorter weekday list', () {
+      final created = _saved(schedule: _mondayAndWednesday());
+
+      _expectReviseRejected(
+        created.revise(
+          name: 'Read',
+          schedule: WeeklySpecificDaysSchedule(const [
+            WeekdayCount(weekday: Weekday.monday, requiredCount: 1),
+          ]),
+        ),
+        const [
+          DefinitionValidationError(
+            DefinitionValidationCode.fewerWeekdaysThanBaseline,
+          ),
+        ],
+      );
+    });
+
+    test('rejects a weekday count under its baseline', () {
+      final created = _saved(schedule: _mondayAndWednesday());
+
+      _expectReviseRejected(
+        created.revise(
+          name: 'Read',
+          schedule: WeeklySpecificDaysSchedule(const [
+            WeekdayCount(weekday: Weekday.monday, requiredCount: 1),
+            WeekdayCount(weekday: Weekday.wednesday, requiredCount: 1),
+          ]),
+        ),
+        const [
+          DefinitionValidationError(
+            DefinitionValidationCode.belowBaseline,
+            dayIndex: 1,
+          ),
+        ],
+      );
+    });
+
+    test('rejects a different schedule shape', () {
+      final created = _saved(schedule: const DailySchedule(2));
+
+      _expectReviseRejected(
+        created.revise(name: 'Read', schedule: const WeeklyAnyDaysSchedule(7)),
+        const [
+          DefinitionValidationError(
+            DefinitionValidationCode.scheduleShapeChanged,
+          ),
+        ],
+      );
+    });
+
+    test('rejects a count below 1', () {
+      final created = _saved(schedule: const DailySchedule(2));
+
+      _expectReviseRejected(
+        created.revise(name: 'Read', schedule: const DailySchedule(0)),
+        const [
+          DefinitionValidationError(DefinitionValidationCode.countBelowOne),
+        ],
+      );
+    });
+
+    test('an unchanged save keeps the definition and its timestamp', () {
+      final created = _saved(schedule: _mondayAndWednesday());
+
+      final result = created.revise(
+        name: '  Read  ',
+        schedule: WeeklySpecificDaysSchedule(const [
+          WeekdayCount(weekday: Weekday.wednesday, requiredCount: 2),
+          WeekdayCount(weekday: Weekday.monday, requiredCount: 1),
+        ]),
+        now: () => throw StateError('should not stamp'),
+      );
+
+      expect(_revised(result), same(created));
+      expect(created.updatedAt, DateTime.utc(2026, 11, 24, 15, 4, 5));
     });
   });
 }
@@ -386,4 +681,41 @@ Map<String, Object?> _document({
     'schedule': ?schedule,
     if (includeEndDate) 'endDate': ?endDate,
   };
+}
+
+Definition _saved({
+  required Schedule schedule,
+  DateTime? endDate,
+  String? valueName,
+}) {
+  return _created(
+    Definition.create(
+      name: 'Read',
+      schedule: schedule,
+      endDate: endDate,
+      valueName: valueName,
+      now: () => DateTime.utc(2026, 11, 24, 15, 4, 5),
+      newId: () => 'abc123abc123abc123abc123abc123ab',
+    ),
+  );
+}
+
+Definition _revised(DefinitionReviseResult result) {
+  expect(result, isA<DefinitionRevised>());
+  return (result as DefinitionRevised).definition;
+}
+
+void _expectReviseRejected(
+  DefinitionReviseResult result,
+  List<DefinitionValidationError> errors,
+) {
+  expect(result, isA<DefinitionReviseRejected>());
+  expect((result as DefinitionReviseRejected).errors, errors);
+}
+
+WeeklySpecificDaysSchedule _mondayAndWednesday() {
+  return WeeklySpecificDaysSchedule(const [
+    WeekdayCount(weekday: Weekday.monday, requiredCount: 1),
+    WeekdayCount(weekday: Weekday.wednesday, requiredCount: 2),
+  ]);
 }

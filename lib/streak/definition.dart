@@ -11,7 +11,9 @@ final class Definition {
     required this.updatedAt,
     required this.name,
     required this.schedule,
+    required this.baselineSchedule,
     this.endDate,
+    this.valueName,
   });
 
   final String id;
@@ -20,9 +22,16 @@ final class Definition {
   final String name;
   final Schedule schedule;
 
+  /// Schedule accepted at creation. Later edits cannot demand less than this.
+  final Schedule baselineSchedule;
+
   /// Calendar date in UTC, with the time fields at midnight. Absent when the
   /// person did not set an end date.
   final DateTime? endDate;
+
+  /// Trimmed label for the tracked number. Absent when this streak has no
+  /// number. Set only at creation.
+  final String? valueName;
 
   /// Validates [name] and [schedule], then stamps a new definition.
   ///
@@ -30,10 +39,13 @@ final class Definition {
   /// lowercase hex characters from [Random.secure]. On success, [createdAt]
   /// and [updatedAt] are the same UTC instant. The name is stored trimmed.
   /// [endDate] keeps its calendar day and is not required to be today or later.
+  /// [baselineSchedule] is the accepted [schedule]. A blank [valueName] is
+  /// omitted; any other value is stored trimmed.
   static DefinitionCreateResult create({
     required String name,
     required Schedule schedule,
     DateTime? endDate,
+    String? valueName,
     DateTime Function()? now,
     String Function()? newId,
   }) {
@@ -52,20 +64,27 @@ final class Definition {
         updatedAt: stamped,
         name: name.trim(),
         schedule: schedule,
+        baselineSchedule: schedule,
         endDate: endDate == null ? null : _calendarDate(endDate),
+        valueName: _blankToNull(valueName),
       ),
     );
   }
 
   factory Definition.fromJson(Object? json) {
     final map = _asMap(json, 'definition');
+    final schedule = Schedule.fromJson(map['schedule']);
     return Definition._(
       id: _requiredString(map['id'], 'id'),
       createdAt: _requiredTimestamp(map['createdAt'], 'createdAt'),
       updatedAt: _requiredTimestamp(map['updatedAt'], 'updatedAt'),
       name: _requiredName(map['name']),
-      schedule: Schedule.fromJson(map['schedule']),
+      schedule: schedule,
+      baselineSchedule: map.containsKey('baselineSchedule')
+          ? Schedule.fromJson(map['baselineSchedule'])
+          : schedule,
       endDate: _readEndDate(map['endDate']),
+      valueName: _readValueName(map['valueName']),
     );
   }
 
@@ -76,7 +95,9 @@ final class Definition {
       'updatedAt': updatedAt.toUtc().toIso8601String(),
       'name': name,
       'schedule': schedule.toJson(),
+      'baselineSchedule': baselineSchedule.toJson(),
       if (endDate != null) 'endDate': _formatDate(endDate!),
+      if (valueName != null) 'valueName': valueName,
     };
   }
 
@@ -88,11 +109,64 @@ final class Definition {
       other.updatedAt == updatedAt &&
       other.name == name &&
       other.endDate == endDate &&
-      other.schedule == schedule;
+      other.valueName == valueName &&
+      other.schedule == schedule &&
+      other.baselineSchedule == baselineSchedule;
 
   @override
-  int get hashCode =>
-      Object.hash(id, createdAt, updatedAt, name, endDate, schedule);
+  int get hashCode => Object.hash(
+    id,
+    createdAt,
+    updatedAt,
+    name,
+    endDate,
+    valueName,
+    schedule,
+    baselineSchedule,
+  );
+
+  /// Validates a new [name] and [schedule] against this definition.
+  ///
+  /// An unchanged trimmed name and the same commitment return this definition
+  /// and do not call [now]. Otherwise [updatedAt] is [now], which defaults to
+  /// `DateTime.now().toUtc()`. [id], [createdAt], [endDate], [valueName], and
+  /// [baselineSchedule] stay as they are. A specific-days schedule is stored
+  /// Monday through Sunday.
+  DefinitionReviseResult revise({
+    required String name,
+    required Schedule schedule,
+    DateTime Function()? now,
+  }) {
+    final trimmed = name.trim();
+    final errors = _reviseErrors(
+      trimmedName: trimmed,
+      schedule: schedule,
+      current: this.schedule,
+      baseline: baselineSchedule,
+    );
+    if (errors.isNotEmpty) {
+      return DefinitionReviseRejected(List.unmodifiable(errors));
+    }
+
+    final nextSchedule = _normalizedSchedule(schedule);
+    if (trimmed == this.name && _sameCommitment(this.schedule, nextSchedule)) {
+      return DefinitionRevised(this);
+    }
+
+    final clock = now ?? (() => DateTime.now().toUtc());
+    return DefinitionRevised(
+      Definition._(
+        id: id,
+        createdAt: createdAt,
+        updatedAt: clock().toUtc(),
+        name: trimmed,
+        schedule: nextSchedule,
+        baselineSchedule: baselineSchedule,
+        endDate: endDate,
+        valueName: valueName,
+      ),
+    );
+  }
 }
 
 sealed class Schedule {
@@ -245,11 +319,30 @@ final class DefinitionRejected extends DefinitionCreateResult {
   final List<DefinitionValidationError> errors;
 }
 
+sealed class DefinitionReviseResult {
+  const DefinitionReviseResult();
+}
+
+final class DefinitionRevised extends DefinitionReviseResult {
+  const DefinitionRevised(this.definition);
+
+  final Definition definition;
+}
+
+final class DefinitionReviseRejected extends DefinitionReviseResult {
+  DefinitionReviseRejected(this.errors);
+
+  final List<DefinitionValidationError> errors;
+}
+
 enum DefinitionValidationCode {
   emptyName,
   countBelowOne,
   noWeekdays,
   weekdayCountBelowOne,
+  scheduleShapeChanged,
+  belowBaseline,
+  fewerWeekdaysThanBaseline,
 }
 
 final class DefinitionValidationError {
@@ -257,8 +350,9 @@ final class DefinitionValidationError {
 
   final DefinitionValidationCode code;
 
-  /// Index into [WeeklySpecificDaysSchedule.days] when [code] is
-  /// [DefinitionValidationCode.weekdayCountBelowOne].
+  /// Index into the Monday-to-Sunday weekday list when [code] is
+  /// [DefinitionValidationCode.weekdayCountBelowOne] or
+  /// [DefinitionValidationCode.belowBaseline] for one weekday.
   final int? dayIndex;
 
   @override
@@ -272,6 +366,146 @@ final class DefinitionValidationError {
 
   @override
   String toString() => 'DefinitionValidationError($code, dayIndex: $dayIndex)';
+}
+
+List<DefinitionValidationError> _reviseErrors({
+  required String trimmedName,
+  required Schedule schedule,
+  required Schedule current,
+  required Schedule baseline,
+}) {
+  final errors = <DefinitionValidationError>[];
+  if (trimmedName.isEmpty) {
+    errors.add(
+      const DefinitionValidationError(DefinitionValidationCode.emptyName),
+    );
+  }
+  if (!_sameShape(schedule, current) || !_sameShape(schedule, baseline)) {
+    errors.add(
+      const DefinitionValidationError(
+        DefinitionValidationCode.scheduleShapeChanged,
+      ),
+    );
+    return errors;
+  }
+
+  if (schedule is DailySchedule && baseline is DailySchedule) {
+    _countFloorErrors(errors, schedule.dailyCount, baseline.dailyCount);
+  } else if (schedule is WeeklyAnyDaysSchedule &&
+      baseline is WeeklyAnyDaysSchedule) {
+    _countFloorErrors(errors, schedule.weeklyCount, baseline.weeklyCount);
+  } else if (schedule is WeeklySpecificDaysSchedule &&
+      baseline is WeeklySpecificDaysSchedule) {
+    _specificDayFloorErrors(errors, schedule, baseline);
+  }
+  return errors;
+}
+
+void _countFloorErrors(
+  List<DefinitionValidationError> errors,
+  int count,
+  int floor,
+) {
+  if (count < 1) {
+    errors.add(
+      const DefinitionValidationError(DefinitionValidationCode.countBelowOne),
+    );
+  } else if (count < floor) {
+    errors.add(
+      const DefinitionValidationError(DefinitionValidationCode.belowBaseline),
+    );
+  }
+}
+
+void _specificDayFloorErrors(
+  List<DefinitionValidationError> errors,
+  WeeklySpecificDaysSchedule schedule,
+  WeeklySpecificDaysSchedule baseline,
+) {
+  final days = _orderedDays(schedule);
+  if (days.length < baseline.days.length) {
+    errors.add(
+      const DefinitionValidationError(
+        DefinitionValidationCode.fewerWeekdaysThanBaseline,
+      ),
+    );
+  }
+  final floors = _firstCounts(baseline);
+  for (var i = 0; i < days.length; i++) {
+    final day = days[i];
+    final floor = floors[day.weekday] ?? 1;
+    if (day.requiredCount < 1) {
+      errors.add(
+        DefinitionValidationError(
+          DefinitionValidationCode.weekdayCountBelowOne,
+          dayIndex: i,
+        ),
+      );
+    } else if (day.requiredCount < floor) {
+      errors.add(
+        DefinitionValidationError(
+          DefinitionValidationCode.belowBaseline,
+          dayIndex: i,
+        ),
+      );
+    }
+  }
+}
+
+bool _sameShape(Schedule schedule, Schedule other) {
+  return switch ((schedule, other)) {
+    (DailySchedule(), DailySchedule()) => true,
+    (WeeklyAnyDaysSchedule(), WeeklyAnyDaysSchedule()) => true,
+    (WeeklySpecificDaysSchedule(), WeeklySpecificDaysSchedule()) => true,
+    _ => false,
+  };
+}
+
+bool _sameCommitment(Schedule schedule, Schedule other) {
+  return switch ((schedule, other)) {
+    (DailySchedule next, DailySchedule current) =>
+      next.dailyCount == current.dailyCount,
+    (WeeklyAnyDaysSchedule next, WeeklyAnyDaysSchedule current) =>
+      next.weeklyCount == current.weeklyCount,
+    (WeeklySpecificDaysSchedule next, WeeklySpecificDaysSchedule current) =>
+      _sameDayCounts(next, current),
+    _ => false,
+  };
+}
+
+bool _sameDayCounts(
+  WeeklySpecificDaysSchedule schedule,
+  WeeklySpecificDaysSchedule other,
+) {
+  final left = _firstCounts(schedule);
+  final right = _firstCounts(other);
+  if (left.length != right.length) return false;
+  for (final entry in left.entries) {
+    if (right[entry.key] != entry.value) return false;
+  }
+  return true;
+}
+
+Schedule _normalizedSchedule(Schedule schedule) {
+  if (schedule is! WeeklySpecificDaysSchedule) return schedule;
+  return WeeklySpecificDaysSchedule(_orderedDays(schedule));
+}
+
+List<WeekdayCount> _orderedDays(WeeklySpecificDaysSchedule schedule) {
+  final counts = _firstCounts(schedule);
+  return [
+    for (final weekday in Weekday.values)
+      if (counts[weekday] case final count?)
+        WeekdayCount(weekday: weekday, requiredCount: count),
+  ];
+}
+
+Map<Weekday, int> _firstCounts(WeeklySpecificDaysSchedule schedule) {
+  final counts = <Weekday, int>{};
+  for (final day in schedule.days) {
+    counts.putIfAbsent(day.weekday, () => day.requiredCount);
+  }
+  return counts;
 }
 
 List<DefinitionValidationError> _validationErrors(
@@ -361,6 +595,26 @@ String _requiredString(Object? value, String label) {
 String _requiredName(Object? value) {
   if (value is! String || value.trim().isEmpty) {
     throw const FormatException('name must be a non-empty string');
+  }
+  return value;
+}
+
+/// Trims a value name from the create form. Blank text means no value name.
+String? _blankToNull(String? value) {
+  if (value == null) return null;
+  final trimmed = value.trim();
+  if (trimmed.isEmpty) return null;
+  return trimmed;
+}
+
+/// Reads an optional value name.
+///
+/// A missing key means no value name. A present value must be a string whose
+/// trim is non-empty, and the stored characters are kept.
+String? _readValueName(Object? value) {
+  if (value == null) return null;
+  if (value is! String || value.trim().isEmpty) {
+    throw const FormatException('valueName must be a non-empty string');
   }
   return value;
 }
