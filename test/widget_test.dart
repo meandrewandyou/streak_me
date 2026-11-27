@@ -140,6 +140,10 @@ void main() {
 
     expect(find.text('Save'), findsNothing);
     expect(find.text('Read'), findsOneWidget);
+    expect(find.text('Times started 0'), findsOneWidget);
+    expect(find.text('Longest run 0'), findsOneWidget);
+    expect(find.textContaining('Times succeeded'), findsNothing);
+    expect(find.textContaining('Times failed'), findsNothing);
     expect(find.textContaining('Ends'), findsNothing);
     expect(stored, hasLength(1));
     expect(stored.single.endDate, isNull);
@@ -157,7 +161,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Value name (optional)'), findsOneWidget);
-    expect(_countButton(tester, 'Decrease times per day').onPressed, isNull);
+    expect(find.textContaining('Value you wish to track.'), findsOneWidget);
+    expect(_countButton(tester, 'No backing down!').onPressed, isNull);
 
     await tester.enterText(find.byKey(const Key('streakName')), 'Read');
     await tester.enterText(
@@ -183,7 +188,7 @@ void main() {
           ?.text,
       '1',
     );
-    expect(_countButton(tester, 'Decrease times per day').onPressed, isNull);
+    expect(_countButton(tester, 'No backing down!').onPressed, isNull);
 
     await tester.tap(find.byTooltip('Increase times per day'));
     await tester.pump();
@@ -216,7 +221,7 @@ void main() {
     expect(find.text('Ends 2026-12-31'), findsOneWidget);
     expect(find.text('pages'), findsOneWidget);
     expect(find.text('End date (optional)'), findsNothing);
-    expect(_countButton(tester, 'Decrease times per day').onPressed, isNull);
+    expect(_countButton(tester, 'No backing down!').onPressed, isNull);
 
     await tester.enterText(
       find.byKey(const Key('editStreakName')),
@@ -229,6 +234,8 @@ void main() {
 
     expect(find.text('Read nightly'), findsOneWidget);
     expect(find.text('Daily, 3 times per day'), findsOneWidget);
+    expect(find.text('Times succeeded 0'), findsOneWidget);
+    expect(find.text('Times failed 0'), findsOneWidget);
     expect(stored.single.valueName, 'pages');
     expect(stored.single.endDate, DateTime.utc(2026, 12, 31));
     expect(stored.single.schedule, const DailySchedule(3));
@@ -284,7 +291,7 @@ void main() {
     await tester.tap(save);
     await tester.pump();
 
-    expect(find.text('Select at least 2 days.'), findsOneWidget);
+    expect(find.text('No backing down!'), findsOneWidget);
     expect(find.text('Edit streak'), findsOneWidget);
     expect(stored.single.schedule, isA<WeeklySpecificDaysSchedule>());
     expect(

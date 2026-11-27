@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:streak_me/streak/definition.dart';
 import 'package:streak_me/streak/definition_store.dart';
+import 'package:streak_me/streak/streak_stats.dart';
 import 'package:streak_me/theme.dart';
 
 const _definitionsFileName = 'streak_definitions.json';
@@ -124,7 +125,7 @@ class _StreakHomeState extends State<_StreakHome> {
   Widget build(BuildContext context) {
     final ready = _load == _HomeLoad.ready;
     return Scaffold(
-      appBar: AppBar(title: const Text('Streakme')),
+      appBar: AppBar(title: const Text('My Streaks')),
       body: Column(
         children: [
           Expanded(child: _body()),
@@ -179,6 +180,7 @@ class _StreakHomeState extends State<_StreakHome> {
                   Text(_describeSchedule(definition.schedule)),
                   if (definition.endDate != null)
                     Text('Ends ${_formatEndDate(definition.endDate!)}'),
+                  for (final line in _statLines(definition)) Text(line),
                   TextButton(
                     key: ValueKey('edit-${definition.id}'),
                     onPressed: () => _openEdit(definition),
@@ -446,7 +448,8 @@ class _StreakFormState extends State<_StreakForm> {
             controller: _valueName,
             decoration: const InputDecoration(
               labelText: 'Value name (optional)',
-              helperText: 'Leave blank when this streak has no number.',
+              helperText: 'Value you wish to track. Minutes - for reading, reps - for push-ups etc. You got the idea🧠 Check-ins record that number, and charts show it.',
+              helperMaxLines: 4,
             ),
           ),
           const SizedBox(height: 16),
@@ -666,12 +669,6 @@ class _EditStreakFormState extends State<_EditStreakForm> {
     };
   }
 
-  int get _minimumDays {
-    final baseline = widget.definition.baselineSchedule;
-    if (baseline is! WeeklySpecificDaysSchedule) return 1;
-    return baseline.days.length;
-  }
-
   void _toggleDay(Weekday weekday, bool selected) {
     setState(() {
       _daysError = null;
@@ -782,10 +779,7 @@ class _EditStreakFormState extends State<_EditStreakForm> {
   String? _daysErrorText(DefinitionReviseRejected result) {
     for (final error in result.errors) {
       if (error.code == DefinitionValidationCode.fewerWeekdaysThanBaseline) {
-        final count = _minimumDays;
-        return count == 1
-            ? 'Select at least 1 day.'
-            : 'Select at least $count days.';
+        return 'No backing down!';
       }
     }
     return null;
@@ -916,6 +910,18 @@ String _shapeWords(Schedule schedule) {
   };
 }
 
+List<String> _statLines(Definition definition) {
+  final stats = streakStats(definition.id, const []);
+  return [
+    'Times started ${stats.timesStarted}',
+    'Longest run ${stats.longestRun}',
+    if (definition.endDate != null) ...[
+      'Times succeeded ${stats.timesSucceeded}',
+      'Times failed ${stats.timesFailed}',
+    ],
+  ];
+}
+
 String _describeSchedule(Schedule schedule) {
   return switch (schedule) {
     DailySchedule(:final dailyCount) =>
@@ -948,7 +954,9 @@ Widget _countEditor({
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       IconButton(
-        tooltip: _countTooltip('Decrease', label),
+        tooltip: canDecrease
+            ? _countTooltip('Decrease', label)
+            : 'No backing down!',
         onPressed: canDecrease
             ? () {
                 controller.text = '${parsed - 1}';
