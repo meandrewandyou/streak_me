@@ -1,4 +1,4 @@
-/// An in-memory run used to derive My Streaks counts. Runs are not stored.
+/// An in-memory run used to derive My Streaks counts.
 sealed class StreakRun {
   const StreakRun({required this.definitionId, required this.startDate});
 

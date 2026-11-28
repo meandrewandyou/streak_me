@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:streak_me/main.dart';
+import 'package:streak_me/streak/check_in.dart';
 import 'package:streak_me/streak/definition.dart';
+import 'package:streak_me/streak/run.dart';
 
 void main() {
   testWidgets('the create action waits for an empty file', (tester) async {
@@ -14,6 +16,10 @@ void main() {
       StreakApp(
         loadDefinitions: () => load.future,
         saveDefinitions: (_) async => saves += 1,
+        loadRuns: _loadNoRuns,
+        saveRuns: _saveNoRuns,
+        loadCheckIns: _loadNoCheckIns,
+        saveCheckIns: _saveNoCheckIns,
       ),
     );
     await tester.pump();
@@ -44,6 +50,10 @@ void main() {
       StreakApp(
         loadDefinitions: () async => throw const FormatException('bad file'),
         saveDefinitions: (_) async => saves += 1,
+        loadRuns: _loadNoRuns,
+        saveRuns: _saveNoRuns,
+        loadCheckIns: _loadNoCheckIns,
+        saveCheckIns: _saveNoCheckIns,
       ),
     );
     await tester.pumpAndSettle();
@@ -308,6 +318,10 @@ void main() {
       StreakApp(
         loadDefinitions: () async => List<Definition>.of(stored),
         saveDefinitions: (_) async => saves += 1,
+        loadRuns: _loadNoRuns,
+        saveRuns: _saveNoRuns,
+        loadCheckIns: _loadNoCheckIns,
+        saveCheckIns: _saveNoCheckIns,
       ),
     );
     await tester.pumpAndSettle();
@@ -331,6 +345,10 @@ void main() {
       StreakApp(
         loadDefinitions: () async => List<Definition>.of(stored),
         saveDefinitions: (_) async => throw StateError('disk'),
+        loadRuns: _loadNoRuns,
+        saveRuns: _saveNoRuns,
+        loadCheckIns: _loadNoCheckIns,
+        saveCheckIns: _saveNoCheckIns,
       ),
     );
     await tester.pumpAndSettle();
@@ -365,6 +383,14 @@ Future<DateTime> _chooseEndDate(WidgetTester tester) async {
   return DateTime.utc(today.year, today.month, day);
 }
 
+Future<List<Run>> _loadNoRuns() async => const [];
+
+Future<void> _saveNoRuns(List<Run> runs) async {}
+
+Future<List<CheckIn>> _loadNoCheckIns() async => const [];
+
+Future<void> _saveNoCheckIns(List<CheckIn> checkIns) async {}
+
 TextButton _newStreakButton(WidgetTester tester) {
   return tester.widget<TextButton>(
     find.widgetWithText(TextButton, 'New streak'),
@@ -388,6 +414,10 @@ Future<void> _pumpStored(WidgetTester tester, List<Definition> stored) {
           ..clear()
           ..addAll(definitions);
       },
+      loadRuns: _loadNoRuns,
+      saveRuns: _saveNoRuns,
+      loadCheckIns: _loadNoCheckIns,
+      saveCheckIns: _saveNoCheckIns,
     ),
   );
 }

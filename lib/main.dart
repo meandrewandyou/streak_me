@@ -2,20 +2,40 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:streak_me/streak/check_in.dart';
+import 'package:streak_me/streak/check_in_store.dart';
 import 'package:streak_me/streak/definition.dart';
 import 'package:streak_me/streak/definition_store.dart';
+import 'package:streak_me/streak/run.dart';
+import 'package:streak_me/streak/run_store.dart';
 import 'package:streak_me/streak/streak_stats.dart';
 import 'package:streak_me/theme.dart';
 
 const _definitionsFileName = 'streak_definitions.json';
+const _runsFileName = 'streak_runs.json';
+const _checkInsFileName = 'streak_check_ins.json';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final directory = await getApplicationSupportDirectory();
-  final store = DefinitionStore(
-    File('${directory.path}${Platform.pathSeparator}$_definitionsFileName'),
+  final separator = Platform.pathSeparator;
+  final definitions = DefinitionStore(
+    File('${directory.path}$separator$_definitionsFileName'),
   );
-  runApp(StreakApp(loadDefinitions: store.load, saveDefinitions: store.save));
+  final runs = RunStore(File('${directory.path}$separator$_runsFileName'));
+  final checkIns = CheckInStore(
+    File('${directory.path}$separator$_checkInsFileName'),
+  );
+  runApp(
+    StreakApp(
+      loadDefinitions: definitions.load,
+      saveDefinitions: definitions.save,
+      loadRuns: runs.load,
+      saveRuns: runs.save,
+      loadCheckIns: checkIns.load,
+      saveCheckIns: checkIns.save,
+    ),
+  );
 }
 
 class StreakApp extends StatelessWidget {
@@ -23,10 +43,20 @@ class StreakApp extends StatelessWidget {
     super.key,
     required this.loadDefinitions,
     required this.saveDefinitions,
+    required this.loadRuns,
+    required this.saveRuns,
+    required this.loadCheckIns,
+    required this.saveCheckIns,
+    this.now,
   });
 
   final Future<List<Definition>> Function() loadDefinitions;
   final Future<void> Function(List<Definition> definitions) saveDefinitions;
+  final Future<List<Run>> Function() loadRuns;
+  final Future<void> Function(List<Run> runs) saveRuns;
+  final Future<List<CheckIn>> Function() loadCheckIns;
+  final Future<void> Function(List<CheckIn> checkIns) saveCheckIns;
+  final DateTime Function()? now;
 
   @override
   Widget build(BuildContext context) {
@@ -36,6 +66,11 @@ class StreakApp extends StatelessWidget {
       home: _StreakHome(
         loadDefinitions: loadDefinitions,
         saveDefinitions: saveDefinitions,
+        loadRuns: loadRuns,
+        saveRuns: saveRuns,
+        loadCheckIns: loadCheckIns,
+        saveCheckIns: saveCheckIns,
+        now: now,
       ),
     );
   }
@@ -47,31 +82,60 @@ class _StreakHome extends StatefulWidget {
   const _StreakHome({
     required this.loadDefinitions,
     required this.saveDefinitions,
+    required this.loadRuns,
+    required this.saveRuns,
+    required this.loadCheckIns,
+    required this.saveCheckIns,
+    this.now,
   });
 
   final Future<List<Definition>> Function() loadDefinitions;
   final Future<void> Function(List<Definition> definitions) saveDefinitions;
+  final Future<List<Run>> Function() loadRuns;
+  final Future<void> Function(List<Run> runs) saveRuns;
+  final Future<List<CheckIn>> Function() loadCheckIns;
+  final Future<void> Function(List<CheckIn> checkIns) saveCheckIns;
+  final DateTime Function()? now;
 
   @override
   State<_StreakHome> createState() => _StreakHomeState();
 }
 
-class _StreakHomeState extends State<_StreakHome> {
+class _StreakHomeState extends State<_StreakHome>
+    with SingleTickerProviderStateMixin {
   _HomeLoad _load = _HomeLoad.waiting;
   List<Definition> _definitions = const [];
+  List<Run> _runs = const [];
+  List<CheckIn> _checkIns = const [];
+  late final TabController _tabs;
 
   @override
   void initState() {
     super.initState();
+    _tabs = TabController(length: 2, vsync: this);
     _reload();
   }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
+
+  DateTime _now() => (widget.now ?? DateTime.now)();
+
+  DateTime _today() => _localCalendarDay(_now());
 
   Future<void> _reload() async {
     try {
       final definitions = await widget.loadDefinitions();
+      final runs = await widget.loadRuns();
+      final checkIns = await widget.loadCheckIns();
       if (!mounted) return;
       setState(() {
         _definitions = definitions;
+        _runs = runs;
+        _checkIns = checkIns;
         _load = _HomeLoad.ready;
       });
     } on FormatException {
@@ -86,7 +150,7 @@ class _StreakHomeState extends State<_StreakHome> {
           exception: error,
           stack: stackTrace,
           library: 'streak home',
-          context: ErrorDescription('while loading streak definitions'),
+          context: ErrorDescription('while loading saved streaks'),
         ),
       );
     }
@@ -121,77 +185,216 @@ class _StreakHomeState extends State<_StreakHome> {
     }
   }
 
+  Future<void> _openStart(Definition definition) async {
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (context) => _StartRunForm(
+          definition: definition,
+          existing: _runs,
+          saveRuns: widget.saveRuns,
+        ),
+      ),
+    );
+    if (saved == true) {
+      await _reload();
+    }
+  }
+
+  Future<void> _openLog(Definition definition, Run run) async {
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) => _LogCheckInForm(
+        definition: definition,
+        run: run,
+        existing: _checkIns,
+        saveCheckIns: widget.saveCheckIns,
+        now: widget.now,
+      ),
+    );
+    if (saved == true && mounted) {
+      _tabs.index = 1;
+      await _reload();
+    }
+  }
+
+  bool _hasActiveRun(String definitionId) {
+    for (final run in _runs) {
+      if (run.definitionId == definitionId) return true;
+    }
+    return false;
+  }
+
+  int _loggedToday(Run run) {
+    final today = _today();
+    var count = 0;
+    for (final checkIn in _checkIns) {
+      if (checkIn.runId != run.id ||
+          !_sameCalendarDay(checkIn.calendarDay, today)) {
+        continue;
+      }
+      count += 1;
+    }
+    return count;
+  }
+
+  Definition? _definitionFor(Run run) {
+    for (final definition in _definitions) {
+      if (definition.id == run.definitionId) return definition;
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final ready = _load == _HomeLoad.ready;
     return Scaffold(
-      appBar: AppBar(title: const Text('My Streaks')),
-      body: Column(
-        children: [
-          Expanded(child: _body()),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: SizedBox(
-              width: double.infinity,
-              child: TextButton(
-                key: const Key('newStreak'),
-                onPressed: ready ? _openForm : null,
-                style: TextButton.styleFrom(
-                  foregroundColor: StreakColors.ink,
-                  disabledForegroundColor: StreakColors.ink.withValues(
-                    alpha: 0.38,
-                  ),
-                  minimumSize: const Size(64, 48),
-                  shape: const RoundedRectangleBorder(
-                    borderRadius: BorderRadius.all(Radius.circular(16)),
-                  ),
-                ),
-                child: const Text('New streak'),
+      appBar: ready
+          ? AppBar(
+              centerTitle: false,
+              titleSpacing: 0,
+              title: TabBar(
+                controller: _tabs,
+                labelColor: StreakColors.ink,
+                unselectedLabelColor: StreakColors.ink.withValues(alpha: 0.38),
+                indicatorColor: StreakColors.ink,
+                tabs: const [
+                  Tab(text: 'My Streaks'),
+                  Tab(text: 'Active'),
+                ],
               ),
-            ),
-          ),
-        ],
-      ),
+            )
+          : AppBar(title: const Text('My Streaks')),
+      body: ready ? _readyBody() : _waitingBody(),
     );
   }
 
-  Widget _body() {
-    switch (_load) {
-      case _HomeLoad.waiting:
-        return const Center(child: Text('Loading streaks'));
-      case _HomeLoad.failed:
-        return const Center(
-          child: Text('The saved streaks could not be read.'),
-        );
-      case _HomeLoad.ready:
-        if (_definitions.isEmpty) {
-          return const Center(child: Text('No streaks yet.'));
-        }
-        return ListView.builder(
-          itemCount: _definitions.length,
-          itemBuilder: (context, index) {
-            final definition = _definitions[index];
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(definition.name),
-                  Text(_describeSchedule(definition.schedule)),
-                  if (definition.endDate != null)
-                    Text('Ends ${_formatEndDate(definition.endDate!)}'),
-                  for (final line in _statLines(definition)) Text(line),
-                  TextButton(
-                    key: ValueKey('edit-${definition.id}'),
-                    onPressed: () => _openEdit(definition),
-                    child: const Text('Edit'),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
+  Widget _waitingBody() {
+    final message = _load == _HomeLoad.failed
+        ? 'The saved streaks could not be read.'
+        : 'Loading streaks';
+    return Column(
+      children: [
+        Expanded(child: Center(child: Text(message))),
+        _newStreakButton(onPressed: null),
+      ],
+    );
+  }
+
+  Widget _readyBody() {
+    return TabBarView(
+      controller: _tabs,
+      children: [
+        Column(
+          children: [
+            Expanded(child: _definitionList()),
+            _newStreakButton(onPressed: _openForm),
+          ],
+        ),
+        _activeList(),
+      ],
+    );
+  }
+
+  Widget _definitionList() {
+    if (_definitions.isEmpty) {
+      return const Center(child: Text('No streaks yet.'));
     }
+    return ListView.builder(
+      itemCount: _definitions.length,
+      itemBuilder: (context, index) {
+        final definition = _definitions[index];
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(definition.name),
+              Text(_describeSchedule(definition.schedule)),
+              if (definition.endDate != null)
+                Text('Ends ${_formatEndDate(definition.endDate!)}'),
+              for (final line in _statLines(definition, _runs)) Text(line),
+              if (!_hasActiveRun(definition.id))
+                TextButton(
+                  key: ValueKey('start-${definition.id}'),
+                  onPressed: () => _openStart(definition),
+                  child: const Text('Start'),
+                ),
+              TextButton(
+                key: ValueKey('edit-${definition.id}'),
+                onPressed: () => _openEdit(definition),
+                child: const Text('Edit'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _activeList() {
+    final runs = [
+      for (final run in _runs)
+        if (_definitionFor(run) != null) run,
+    ];
+    if (runs.isEmpty) {
+      return const Center(child: Text('No active streaks.'));
+    }
+    return ListView.builder(
+      itemCount: runs.length,
+      itemBuilder: (context, index) {
+        final run = runs[index];
+        final definition = _definitionFor(run)!;
+        final logged = _loggedToday(run);
+        final finishedSingle =
+            _awaitsSingleLogToday(definition, _today()) && logged >= 1;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(definition.name),
+              Text('Started ${_formatEndDate(run.startDate)}'),
+              Text('Logged today $logged'),
+              TextButton(
+                key: ValueKey('check-in-${run.id}'),
+                onPressed: finishedSingle
+                    ? null
+                    : () => _openLog(definition, run),
+                style: finishedSingle
+                    ? TextButton.styleFrom(
+                        foregroundColor: StreakColors.ink,
+                        disabledForegroundColor: StreakColors.ink,
+                      )
+                    : null,
+                child: Text(finishedSingle ? '✅👌' : 'Check-in'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _newStreakButton({required VoidCallback? onPressed}) {
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: SizedBox(
+        width: double.infinity,
+        child: TextButton(
+          key: const Key('newStreak'),
+          onPressed: onPressed,
+          style: TextButton.styleFrom(
+            foregroundColor: StreakColors.ink,
+            disabledForegroundColor: StreakColors.ink.withValues(alpha: 0.38),
+            minimumSize: const Size(64, 48),
+            shape: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.all(Radius.circular(16)),
+            ),
+          ),
+          child: const Text('New streak'),
+        ),
+      ),
+    );
   }
 }
 
@@ -902,6 +1105,332 @@ class _EditStreakFormState extends State<_EditStreakForm> {
   }
 }
 
+class _StartRunForm extends StatefulWidget {
+  const _StartRunForm({
+    required this.definition,
+    required this.existing,
+    required this.saveRuns,
+  });
+
+  final Definition definition;
+  final List<Run> existing;
+  final Future<void> Function(List<Run> runs) saveRuns;
+
+  @override
+  State<_StartRunForm> createState() => _StartRunFormState();
+}
+
+class _StartRunFormState extends State<_StartRunForm> {
+  final _startDate = TextEditingController();
+  final _notificationTime = TextEditingController();
+  DateTime? _pickedStartDate;
+  TimeOfDay? _pickedTime;
+  String? _dateError;
+  String? _saveError;
+  var _saving = false;
+
+  @override
+  void dispose() {
+    _startDate.dispose();
+    _notificationTime.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickStartDate() async {
+    if (_saving) return;
+    final firstDate = DateTime(2000);
+    final lastDate = DateTime(2100, 12, 31);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _clampDate(
+        _pickedStartDate ?? DateTime.now(),
+        firstDate,
+        lastDate,
+      ),
+      firstDate: firstDate,
+      lastDate: lastDate,
+    );
+    if (!mounted || picked == null) return;
+    setState(() {
+      _pickedStartDate = picked;
+      _startDate.text = _formatEndDate(picked);
+      _dateError = null;
+    });
+  }
+
+  Future<void> _pickNotificationTime() async {
+    if (_saving) return;
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _pickedTime ?? TimeOfDay.now(),
+    );
+    if (!mounted || picked == null) return;
+    setState(() {
+      _pickedTime = picked;
+      _notificationTime.text = _formatTime(picked);
+    });
+  }
+
+  Future<void> _submit() async {
+    if (_saving) return;
+    final startDate = _pickedStartDate;
+    if (startDate == null) {
+      setState(() {
+        _dateError = 'Choose a start date.';
+        _saveError = null;
+      });
+      return;
+    }
+
+    final result = Run.start(
+      definitionId: widget.definition.id,
+      startDate: startDate,
+      notificationHour: _pickedTime?.hour,
+      notificationMinute: _pickedTime?.minute,
+      existing: widget.existing,
+    );
+    if (result is! RunStarted) return;
+
+    setState(() => _saving = true);
+    try {
+      await widget.saveRuns([...widget.existing, result.run]);
+    } catch (error, stackTrace) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _saveError = 'The streak could not be saved.';
+        });
+      }
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'streak form',
+          context: ErrorDescription('while saving a streak run'),
+        ),
+      );
+      return;
+    }
+    if (!mounted) return;
+    Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Start')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text(widget.definition.name),
+          const SizedBox(height: 16),
+          TextField(
+            key: const Key('startDate'),
+            controller: _startDate,
+            readOnly: true,
+            showCursor: false,
+            enableInteractiveSelection: false,
+            onTap: _pickStartDate,
+            decoration: InputDecoration(
+              labelText: 'Start date',
+              hintText: 'Select a date',
+              errorText: _dateError,
+              suffixIcon: IconButton(
+                tooltip: 'Choose start date',
+                onPressed: _pickStartDate,
+                icon: const Icon(Icons.calendar_today),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            key: const Key('notificationTime'),
+            controller: _notificationTime,
+            readOnly: true,
+            showCursor: false,
+            enableInteractiveSelection: false,
+            onTap: _pickNotificationTime,
+            decoration: InputDecoration(
+              labelText: 'Notification time',
+              helperText: 'Need a reminder?',
+              suffixIcon: IconButton(
+                tooltip: 'Choose notification time',
+                onPressed: _pickNotificationTime,
+                icon: const Icon(Icons.schedule),
+              ),
+            ),
+          ),
+          if (_saveError != null) ...[
+            const SizedBox(height: 16),
+            Text(
+              _saveError!,
+              style: const TextStyle(color: StreakColors.paleOrange),
+            ),
+          ],
+          const SizedBox(height: 24),
+          FilledButton(
+            key: const Key('saveRun'),
+            onPressed: _saving ? null : _submit,
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LogCheckInForm extends StatefulWidget {
+  const _LogCheckInForm({
+    required this.definition,
+    required this.run,
+    required this.existing,
+    required this.saveCheckIns,
+    this.now,
+  });
+
+  final Definition definition;
+  final Run run;
+  final List<CheckIn> existing;
+  final Future<void> Function(List<CheckIn> checkIns) saveCheckIns;
+  final DateTime Function()? now;
+
+  @override
+  State<_LogCheckInForm> createState() => _LogCheckInFormState();
+}
+
+class _LogCheckInFormState extends State<_LogCheckInForm> {
+  final _value = TextEditingController();
+  final _valueFocus = FocusNode();
+  String? _valueError;
+  String? _saveError;
+  var _saving = false;
+
+  @override
+  void dispose() {
+    _value.dispose();
+    _valueFocus.dispose();
+    super.dispose();
+  }
+
+  DateTime _now() => (widget.now ?? DateTime.now)();
+
+  DateTime _today() => _localCalendarDay(_now());
+
+  bool get _beforeStart => _isBeforeCalendarDay(_today(), widget.run.startDate);
+
+  Future<void> _submit() async {
+    if (_saving || _beforeStart) return;
+    final needsValue = widget.definition.valueName != null;
+    num? value;
+    if (needsValue) {
+      final parsed = _parseCheckInValue(_value.text);
+      if (parsed == null) {
+        setState(() {
+          _valueError = 'Enter a number.';
+          _saveError = null;
+        });
+        _valueFocus.requestFocus();
+        return;
+      }
+      value = parsed;
+    }
+
+    final result = CheckIn.log(
+      runId: widget.run.id,
+      calendarDay: _today(),
+      startDate: widget.run.startDate,
+      valueRequired: needsValue,
+      value: value,
+      existing: widget.existing,
+      singlePerDay: _awaitsSingleLogToday(widget.definition, _today()),
+      now: widget.now,
+    );
+    if (result is! CheckInLogged) return;
+
+    setState(() => _saving = true);
+    try {
+      await widget.saveCheckIns([...widget.existing, result.checkIn]);
+    } catch (error, stackTrace) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _saveError = 'The check-in could not be saved.';
+        });
+      }
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'streak form',
+          context: ErrorDescription('while saving a check-in'),
+        ),
+      );
+      return;
+    }
+    if (!mounted) return;
+    Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final valueName = widget.definition.valueName;
+    final beforeStart = _beforeStart;
+    return AlertDialog(
+      title: const Text('Check-in'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(widget.definition.name),
+            const SizedBox(height: 16),
+            Text(_formatEndDate(_today())),
+            if (beforeStart) ...[
+              const SizedBox(height: 16),
+              Text(
+                'This run starts on ${_formatEndDate(widget.run.startDate)}.',
+              ),
+            ],
+            if (valueName != null) ...[
+              const SizedBox(height: 16),
+              TextField(
+                key: const Key('checkInValue'),
+                controller: _value,
+                focusNode: _valueFocus,
+                keyboardType: const TextInputType.numberWithOptions(
+                  signed: true,
+                  decimal: true,
+                ),
+                decoration: InputDecoration(
+                  labelText: valueName,
+                  errorText: _valueError,
+                ),
+                onChanged: (_) {
+                  if (_valueError != null) setState(() => _valueError = null);
+                },
+              ),
+            ],
+            if (_saveError != null) ...[
+              const SizedBox(height: 16),
+              Text(
+                _saveError!,
+                style: const TextStyle(color: StreakColors.paleOrange),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        FilledButton(
+          key: const Key('saveCheckIn'),
+          onPressed: _saving || beforeStart ? null : _submit,
+          child: const Text('Done'),
+        ),
+      ],
+    );
+  }
+}
+
 String _shapeWords(Schedule schedule) {
   return switch (schedule) {
     DailySchedule() => 'Daily',
@@ -910,8 +1439,11 @@ String _shapeWords(Schedule schedule) {
   };
 }
 
-List<String> _statLines(Definition definition) {
-  final stats = streakStats(definition.id, const []);
+List<String> _statLines(Definition definition, List<Run> runs) {
+  final stats = streakStats(definition.id, [
+    for (final run in runs)
+      ActiveStreakRun(definitionId: run.definitionId, startDate: run.startDate),
+  ]);
   return [
     'Times started ${stats.timesStarted}',
     'Longest run ${stats.longestRun}',
@@ -987,6 +1519,12 @@ Widget _countEditor({
   );
 }
 
+String _formatTime(TimeOfDay time) {
+  final hour = time.hour.toString().padLeft(2, '0');
+  final minute = time.minute.toString().padLeft(2, '0');
+  return '$hour:$minute';
+}
+
 DateTime _clampDate(DateTime value, DateTime first, DateTime last) {
   if (value.isBefore(first)) return first;
   if (value.isAfter(last)) return last;
@@ -998,6 +1536,45 @@ String _formatEndDate(DateTime date) {
   final month = date.month.toString().padLeft(2, '0');
   final day = date.day.toString().padLeft(2, '0');
   return '$year-$month-$day';
+}
+
+DateTime _localCalendarDay(DateTime value) =>
+    DateTime.utc(value.year, value.month, value.day);
+
+bool _isBeforeCalendarDay(DateTime day, DateTime start) {
+  if (day.year != start.year) return day.year < start.year;
+  if (day.month != start.month) return day.month < start.month;
+  return day.day < start.day;
+}
+
+bool _awaitsSingleLogToday(Definition definition, DateTime today) {
+  switch (definition.schedule) {
+    case DailySchedule(:final dailyCount):
+      return dailyCount == 1;
+    case WeeklySpecificDaysSchedule(:final days):
+      final weekday = Weekday.values[today.weekday - 1];
+      for (final day in days) {
+        if (day.weekday == weekday) return day.requiredCount == 1;
+      }
+      return false;
+    case WeeklyAnyDaysSchedule():
+      return false;
+  }
+}
+
+bool _sameCalendarDay(DateTime left, DateTime right) {
+  return left.year == right.year &&
+      left.month == right.month &&
+      left.day == right.day;
+}
+
+final _checkInValuePattern = RegExp(r'^-?\d+(\.\d+)?$');
+
+num? _parseCheckInValue(String text) {
+  final trimmed = text.trim();
+  if (!_checkInValuePattern.hasMatch(trimmed)) return null;
+  if (trimmed.contains('.')) return double.parse(trimmed);
+  return int.parse(trimmed);
 }
 
 String _weekdayName(Weekday weekday) {
