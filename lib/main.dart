@@ -186,6 +186,7 @@ class _StreakHomeState extends State<_StreakHome>
           definition: definition,
           existing: _definitions,
           saveDefinitions: widget.saveDefinitions,
+          scheduleLocked: _hasActiveRun(definition.id),
         ),
       ),
     );
@@ -920,11 +921,16 @@ class _EditStreakForm extends StatefulWidget {
     required this.definition,
     required this.existing,
     required this.saveDefinitions,
+    required this.scheduleLocked,
   });
 
   final Definition definition;
   final List<Definition> existing;
   final Future<void> Function(List<Definition> definitions) saveDefinitions;
+
+  /// Day resolution scores a run against the current schedule from its start
+  /// date, so a schedule change during a run would rescore days already passed.
+  final bool scheduleLocked;
 
   @override
   State<_EditStreakForm> createState() => _EditStreakFormState();
@@ -1042,7 +1048,9 @@ class _EditStreakFormState extends State<_EditStreakForm> {
 
     final result = widget.definition.revise(
       name: _name.text,
-      schedule: _schedule(),
+      schedule: widget.scheduleLocked
+          ? widget.definition.schedule
+          : _schedule(),
     );
     if (result is DefinitionReviseRejected) {
       setState(() {
@@ -1145,7 +1153,8 @@ class _EditStreakFormState extends State<_EditStreakForm> {
   Widget build(BuildContext context) {
     final definition = widget.definition;
     final schedule = definition.schedule;
-    final showCount = schedule is! WeeklySpecificDaysSchedule;
+    final locked = widget.scheduleLocked;
+    final showCount = !locked && schedule is! WeeklySpecificDaysSchedule;
     final count = _count;
     return Scaffold(
       appBar: AppBar(title: const Text('Edit streak')),
@@ -1164,7 +1173,12 @@ class _EditStreakFormState extends State<_EditStreakForm> {
           const SizedBox(height: 16),
           const Text('Schedule'),
           const SizedBox(height: 8),
-          Text(_shapeWords(schedule)),
+          if (locked) ...[
+            Text(_describeSchedule(schedule)),
+            const SizedBox(height: 8),
+            const Text("The schedule can't change while a run is active."),
+          ] else
+            Text(_shapeWords(schedule)),
           if (showCount && count != null) ...[
             const SizedBox(height: 16),
             _countEditor(
@@ -1178,7 +1192,7 @@ class _EditStreakFormState extends State<_EditStreakForm> {
               onEdited: () => setState(() => _countError = null),
             ),
           ],
-          if (schedule is WeeklySpecificDaysSchedule) ...[
+          if (!locked && schedule is WeeklySpecificDaysSchedule) ...[
             const SizedBox(height: 16),
             const Text('Days'),
             for (final weekday in Weekday.values) _dayRow(weekday),

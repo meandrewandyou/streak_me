@@ -817,6 +817,117 @@ void main() {
     expect(find.text('+1'), findsNothing);
     expect(find.text('Start'), findsOneWidget);
   });
+
+  testWidgets('an active run locks the schedule and allows a rename', (
+    tester,
+  ) async {
+    final definitions = [_made(schedule: const DailySchedule(1))];
+    final runs = [_startedRun(definitions.single.id, DateTime.utc(2026, 3, 2))];
+
+    await _pumpWithRuns(
+      tester,
+      definitions: definitions,
+      runs: runs,
+      checkIns: _loggedDays('run-1', [
+        DateTime.utc(2026, 3, 2),
+        DateTime.utc(2026, 3, 3),
+      ]),
+      now: DateTime.utc(2026, 3, 4, 9),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Daily, 1 time per day'), findsOneWidget);
+    expect(
+      find.text("The schedule can't change while a run is active."),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('editStreakCount')), findsNothing);
+    expect(find.byTooltip('Increase times per day'), findsNothing);
+
+    await tester.enterText(
+      find.byKey(const Key('editStreakName')),
+      'Read nightly',
+    );
+    await tester.tap(find.byKey(const Key('saveStreakEdit')));
+    await tester.pumpAndSettle();
+
+    expect(definitions.single.name, 'Read nightly');
+    expect(definitions.single.schedule, const DailySchedule(1));
+    expect(runs.single.status, RunStatus.active);
+
+    await tester.tap(find.text('Active'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Read nightly'), findsOneWidget);
+    expect(find.text('No active streaks.'), findsNothing);
+  });
+
+  testWidgets('an ended run leaves the schedule editable', (tester) async {
+    final definitions = [_made(schedule: const DailySchedule(1))];
+    final ended = _startedRun(definitions.single.id, DateTime.utc(2026, 3, 2))
+        .withScore(
+          updatedAt: DateTime.utc(2026, 3, 4),
+          status: RunStatus.ended,
+          outcome: RunOutcome.endedOpen,
+          endedAt: DateTime.utc(2026, 3, 4),
+          endedOn: DateTime.utc(2026, 3, 3),
+        );
+
+    await _pumpWithRuns(
+      tester,
+      definitions: definitions,
+      runs: [ended],
+      checkIns: const [],
+      now: DateTime.utc(2026, 3, 8, 9),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text("The schedule can't change while a run is active."),
+      findsNothing,
+    );
+    expect(find.byKey(const Key('editStreakCount')), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Increase times per day'));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('saveStreakEdit')));
+    await tester.pumpAndSettle();
+
+    expect(definitions.single.schedule, const DailySchedule(2));
+    expect(find.text('Daily, 2 times per day'), findsOneWidget);
+  });
+}
+
+Future<void> _pumpWithRuns(
+  WidgetTester tester, {
+  required List<Definition> definitions,
+  required List<Run> runs,
+  required List<CheckIn> checkIns,
+  required DateTime now,
+}) {
+  return tester.pumpWidget(
+    StreakApp(
+      loadDefinitions: () async => List<Definition>.of(definitions),
+      saveDefinitions: (saved) async {
+        definitions
+          ..clear()
+          ..addAll(saved);
+      },
+      loadRuns: () async => List<Run>.of(runs),
+      saveRuns: (saved) async {
+        runs
+          ..clear()
+          ..addAll(saved);
+      },
+      loadCheckIns: () async => checkIns,
+      saveCheckIns: _saveNoCheckIns,
+      now: () => now,
+    ),
+  );
 }
 
 Future<DateTime> _chooseEndDate(WidgetTester tester) async {
