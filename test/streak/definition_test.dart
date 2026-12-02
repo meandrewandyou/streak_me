@@ -636,6 +636,48 @@ void main() {
       expect(created.updatedAt, DateTime.utc(2026, 11, 24, 15, 4, 5));
     });
   });
+
+  group('Definition.markDeleted', () {
+    test('a listed definition writes no deletedAt', () {
+      final definition = _saved(schedule: const DailySchedule(1));
+
+      expect(definition.deletedAt, isNull);
+      expect(definition.toJson().containsKey('deletedAt'), isFalse);
+      expect(Definition.fromJson(_document()).deletedAt, isNull);
+    });
+
+    test('stamps deletedAt and updatedAt and keeps the rest', () {
+      final created = _saved(
+        schedule: const DailySchedule(2),
+        endDate: DateTime.utc(2026, 12, 31),
+        valueName: 'pages',
+      );
+
+      final deleted = created.markDeleted(DateTime.utc(2026, 12, 1, 8));
+
+      expect(deleted.deletedAt, DateTime.utc(2026, 12, 1, 8));
+      expect(deleted.updatedAt, DateTime.utc(2026, 12, 1, 8));
+      expect(deleted.id, created.id);
+      expect(deleted.createdAt, created.createdAt);
+      expect(deleted.name, created.name);
+      expect(deleted.schedule, created.schedule);
+      expect(deleted.baselineSchedule, created.baselineSchedule);
+      expect(deleted.endDate, created.endDate);
+      expect(deleted.valueName, created.valueName);
+      expect(deleted, isNot(created));
+      expect(deleted.toJson()['deletedAt'], '2026-12-01T08:00:00.000Z');
+      expect(_throughJson(deleted), deleted);
+    });
+
+    test('rejects a deletedAt that is not a timestamp', () {
+      for (final value in <Object?>[null, 'yesterday', 3]) {
+        expect(
+          () => Definition.fromJson(_document()..['deletedAt'] = value),
+          throwsFormatException,
+        );
+      }
+    });
+  });
 }
 
 Definition _created(DefinitionCreateResult result) {

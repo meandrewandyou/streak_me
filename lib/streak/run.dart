@@ -24,6 +24,33 @@ RunKind runKind(Run run, Definition definition) {
   return RunKind.finite;
 }
 
+/// Returns [definitions] ordered by latest activity, newest first.
+///
+/// A definition's activity is the later of its [Definition.createdAt] and the
+/// [Run.createdAt] of its newest run in [runs]. Ties keep their given order.
+List<Definition> newestFirst(List<Definition> definitions, List<Run> runs) {
+  final latest = <String, DateTime>{};
+  for (final run in runs) {
+    final seen = latest[run.definitionId];
+    if (seen == null || run.createdAt.isAfter(seen)) {
+      latest[run.definitionId] = run.createdAt;
+    }
+  }
+  DateTime activity(Definition definition) {
+    final started = latest[definition.id];
+    return started != null && started.isAfter(definition.createdAt)
+        ? started
+        : definition.createdAt;
+  }
+
+  final indexed = definitions.indexed.toList()
+    ..sort((a, b) {
+      final byActivity = activity(b.$2).compareTo(activity(a.$2));
+      return byActivity != 0 ? byActivity : a.$1.compareTo(b.$1);
+    });
+  return [for (final (_, definition) in indexed) definition];
+}
+
 /// A saved run of one definition.
 ///
 /// Build an active one with [Run.start]. Read a stored object with

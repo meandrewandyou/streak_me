@@ -172,6 +172,9 @@ class _StreakHomeState extends State<_StreakHome>
         builder: (context) => _StreakForm(
           existing: _definitions,
           saveDefinitions: widget.saveDefinitions,
+          existingRuns: _runs,
+          saveRuns: widget.saveRuns,
+          today: _today(),
         ),
       ),
     );
@@ -194,6 +197,34 @@ class _StreakHomeState extends State<_StreakHome>
     if (saved == true) {
       await _reload();
     }
+  }
+
+  Future<void> _openDelete(Definition definition) async {
+    final deleted = await showDialog<bool>(
+      context: context,
+      builder: (context) => _DeleteDialogue(
+        definition: definition,
+        definitions: _definitions,
+        saveDefinitions: widget.saveDefinitions,
+        now: _now,
+      ),
+    );
+    if (deleted == true && mounted) await _reload();
+  }
+
+  Future<void> _openStop(Definition definition, Run run) async {
+    final stopped = await showDialog<bool>(
+      context: context,
+      builder: (context) => _StopDialogue(
+        definition: definition,
+        run: run,
+        runs: _runs,
+        checkIns: _checkIns,
+        saveRuns: widget.saveRuns,
+        now: _now,
+      ),
+    );
+    if (stopped == true && mounted) await _reload();
   }
 
   Future<void> _openStart(Definition definition) async {
@@ -452,19 +483,24 @@ class _StreakHomeState extends State<_StreakHome>
   }
 
   Widget _definitionList() {
-    if (_definitions.isEmpty) {
+    final listed = newestFirst([
+      for (final definition in _definitions)
+        if (definition.deletedAt == null) definition,
+    ], _runs);
+    if (listed.isEmpty) {
       return const Center(child: Text('No streaks yet.'));
     }
     return ListView.builder(
-      itemCount: _definitions.length,
+      itemCount: listed.length,
       itemBuilder: (context, index) {
-        final definition = _definitions[index];
+        final definition = listed[index];
         return Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _nameRow(definition.name, _badgeCount(definition.id, _runs)),
+              if (_hasActiveRun(definition.id)) _inProgressLabel(),
               Text(_describeSchedule(definition.schedule)),
               if (definition.endDate != null)
                 Text('Ends ${_formatEndDate(definition.endDate!)}'),
@@ -481,6 +517,12 @@ class _StreakHomeState extends State<_StreakHome>
                 onPressed: () => _openEdit(definition),
                 child: const Text('Edit'),
               ),
+              if (!_hasActiveRun(definition.id))
+                TextButton(
+                  key: ValueKey('delete-${definition.id}'),
+                  onPressed: () => _openDelete(definition),
+                  child: const Text('Delete'),
+                ),
             ],
           ),
         );
@@ -495,10 +537,15 @@ class _StreakHomeState extends State<_StreakHome>
   }
 
   Widget _activeList() {
-    final runs = [
+    final active = [
       for (final run in _runs)
         if (run.status == RunStatus.active && _definitionFor(run) != null) run,
-    ];
+    ].indexed.toList();
+    active.sort((a, b) {
+      final byStart = b.$2.createdAt.compareTo(a.$2.createdAt);
+      return byStart != 0 ? byStart : a.$1.compareTo(b.$1);
+    });
+    final runs = [for (final (_, run) in active) run];
     if (runs.isEmpty) {
       return const Center(child: Text('No active streaks.'));
     }
@@ -521,6 +568,7 @@ class _StreakHomeState extends State<_StreakHome>
                 onPressed: () => setState(() => _openRunId = run.id),
                 child: const Text('Details'),
               ),
+              _stopButton(definition, run),
             ],
           ),
         );
@@ -558,7 +606,20 @@ class _StreakHomeState extends State<_StreakHome>
           alignment: Alignment.centerLeft,
           child: _checkInButton(definition, run),
         ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: _stopButton(definition, run),
+        ),
       ],
+    );
+  }
+
+  Widget _stopButton(Definition definition, Run run) {
+    final extendable = runKind(run, definition) == RunKind.extendable;
+    return TextButton(
+      key: ValueKey('stop-${run.id}'),
+      onPressed: () => _openStop(definition, run),
+      child: Text(extendable ? 'Finish' : 'Stop'),
     );
   }
 
@@ -606,10 +667,19 @@ enum _Repeat { daily, weekly }
 enum _Placement { anyDays, specificDays }
 
 class _StreakForm extends StatefulWidget {
-  const _StreakForm({required this.existing, required this.saveDefinitions});
+  const _StreakForm({
+    required this.existing,
+    required this.saveDefinitions,
+    required this.existingRuns,
+    required this.saveRuns,
+    required this.today,
+  });
 
   final List<Definition> existing;
   final Future<void> Function(List<Definition> definitions) saveDefinitions;
+  final List<Run> existingRuns;
+  final Future<void> Function(List<Run> runs) saveRuns;
+  final DateTime today;
 
   @override
   State<_StreakForm> createState() => _StreakFormState();
@@ -620,6 +690,7 @@ class _StreakFormState extends State<_StreakForm> {
   final _valueName = TextEditingController();
   final _count = TextEditingController(text: '1');
   final _endDate = TextEditingController();
+  late final TextEditingController _startDate;
   final _nameFocus = FocusNode();
   final _dayCounts = <Weekday, TextEditingController>{};
   final _retiredCounts = <TextEditingController>[];
@@ -628,7 +699,11 @@ class _StreakFormState extends State<_StreakForm> {
   var _placement = _Placement.anyDays;
   var _saving = false;
   var _seenName = '';
+  late DateTime _pickedStartDate;
   DateTime? _pickedEndDate;
+  String? _endDateError;
+  Definition? _savedDefinition;
+  Run? _unsavedRun;
   String? _nameError;
   String? _countError;
   String? _daysError;
@@ -638,6 +713,8 @@ class _StreakFormState extends State<_StreakForm> {
   @override
   void initState() {
     super.initState();
+    _pickedStartDate = widget.today;
+    _startDate = TextEditingController(text: _formatEndDate(widget.today));
     _name.addListener(_onNameEdited);
   }
 
@@ -648,6 +725,7 @@ class _StreakFormState extends State<_StreakForm> {
     _valueName.dispose();
     _count.dispose();
     _endDate.dispose();
+    _startDate.dispose();
     _nameFocus.dispose();
     for (final controller in _dayCounts.values) {
       controller.dispose();
@@ -704,7 +782,12 @@ class _StreakFormState extends State<_StreakForm> {
     final picked = await showDatePicker(
       context: context,
       initialDate: _clampDate(
-        _pickedEndDate ?? DateTime.now(),
+        _pickedEndDate ??
+            DateTime(
+              _pickedStartDate.year,
+              _pickedStartDate.month,
+              _pickedStartDate.day,
+            ),
         firstDate,
         lastDate,
       ),
@@ -715,6 +798,7 @@ class _StreakFormState extends State<_StreakForm> {
     setState(() {
       _pickedEndDate = picked;
       _endDate.text = _formatEndDate(picked);
+      _endDateError = null;
     });
   }
 
@@ -722,12 +806,48 @@ class _StreakFormState extends State<_StreakForm> {
     setState(() {
       _pickedEndDate = null;
       _endDate.clear();
+      _endDateError = null;
+    });
+  }
+
+  Future<void> _pickStartDate() async {
+    if (_saving) return;
+    final firstDate = DateTime(2000);
+    final lastDate = DateTime(2100, 12, 31);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _clampDate(
+        DateTime(
+          _pickedStartDate.year,
+          _pickedStartDate.month,
+          _pickedStartDate.day,
+        ),
+        firstDate,
+        lastDate,
+      ),
+      firstDate: firstDate,
+      lastDate: lastDate,
+    );
+    if (!mounted || picked == null) return;
+    setState(() {
+      _pickedStartDate = picked;
+      _startDate.text = _formatEndDate(picked);
+      _endDateError = null;
     });
   }
 
   Future<void> _submit() async {
     if (_saving) return;
+    if (_savedDefinition != null) {
+      await _saveRun();
+      return;
+    }
 
+    final endDate = _pickedEndDate;
+    final endDateError =
+        endDate != null && _isBeforeCalendarDay(endDate, _pickedStartDate)
+        ? "The end date can't be before the start date."
+        : null;
     final result = Definition.create(
       name: _name.text,
       valueName: _valueName.text,
@@ -746,12 +866,14 @@ class _StreakFormState extends State<_StreakForm> {
         countError != null ||
         daysError != null ||
         dayErrors.isNotEmpty ||
+        endDateError != null ||
         result is! DefinitionCreated) {
       setState(() {
         _nameError = nameError;
         _countError = countError;
         _daysError = daysError;
         _dayErrors = dayErrors;
+        _endDateError = endDateError;
         _saveError = null;
       });
       if (nameError != null) {
@@ -759,6 +881,13 @@ class _StreakFormState extends State<_StreakForm> {
       }
       return;
     }
+
+    final started = Run.start(
+      definitionId: result.definition.id,
+      startDate: _pickedStartDate,
+      existing: widget.existingRuns,
+    );
+    if (started is! RunStarted) return;
 
     setState(() => _saving = true);
     try {
@@ -776,6 +905,35 @@ class _StreakFormState extends State<_StreakForm> {
           stack: stackTrace,
           library: 'streak form',
           context: ErrorDescription('while saving a streak definition'),
+        ),
+      );
+      return;
+    }
+    _savedDefinition = result.definition;
+    _unsavedRun = started.run;
+    await _saveRun();
+  }
+
+  /// Writes the run for the definition already saved, so a retry after a
+  /// failed run write cannot save a second definition.
+  Future<void> _saveRun() async {
+    final run = _unsavedRun!;
+    setState(() => _saving = true);
+    try {
+      await widget.saveRuns([...widget.existingRuns, run]);
+    } catch (error, stackTrace) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _saveError = 'The streak could not be saved.';
+        });
+      }
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'streak form',
+          context: ErrorDescription('while saving a streak run'),
         ),
       );
       return;
@@ -918,6 +1076,23 @@ class _StreakFormState extends State<_StreakForm> {
           ],
           const SizedBox(height: 16),
           TextField(
+            key: const Key('streakStartDate'),
+            controller: _startDate,
+            readOnly: true,
+            showCursor: false,
+            enableInteractiveSelection: false,
+            onTap: _pickStartDate,
+            decoration: InputDecoration(
+              labelText: 'Start date',
+              suffixIcon: IconButton(
+                tooltip: 'Choose start date',
+                onPressed: _pickStartDate,
+                icon: const Icon(Icons.calendar_today),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          TextField(
             key: const Key('streakEndDate'),
             controller: _endDate,
             readOnly: true,
@@ -928,6 +1103,7 @@ class _StreakFormState extends State<_StreakForm> {
               labelText: 'End date (optional)',
               hintText: 'Select a date',
               helperText: 'Leave blank for no end date.',
+              errorText: _endDateError,
               suffixIcon: IconButton(
                 tooltip: _pickedEndDate == null
                     ? 'Choose end date'
@@ -1647,6 +1823,209 @@ class _LogCheckInFormState extends State<_LogCheckInForm> {
   }
 }
 
+class _DeleteDialogue extends StatefulWidget {
+  const _DeleteDialogue({
+    required this.definition,
+    required this.definitions,
+    required this.saveDefinitions,
+    required this.now,
+  });
+
+  final Definition definition;
+  final List<Definition> definitions;
+  final Future<void> Function(List<Definition> definitions) saveDefinitions;
+  final DateTime Function() now;
+
+  @override
+  State<_DeleteDialogue> createState() => _DeleteDialogueState();
+}
+
+class _DeleteDialogueState extends State<_DeleteDialogue> {
+  var _saving = false;
+  String? _saveError;
+
+  Future<void> _delete() async {
+    if (_saving) return;
+    final deleted = widget.definition.markDeleted(widget.now());
+    setState(() => _saving = true);
+    try {
+      await widget.saveDefinitions([
+        for (final definition in widget.definitions)
+          if (definition.id == deleted.id) deleted else definition,
+      ]);
+    } catch (error, stackTrace) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _saveError = 'The streak could not be deleted.';
+        });
+      }
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'streak home',
+          context: ErrorDescription('while deleting a streak'),
+        ),
+      );
+      return;
+    }
+    if (!mounted) return;
+    Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Delete this streak?'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '"${widget.definition.name}" leaves My Streaks and can\'t be '
+            'restored. Its finished runs stay in your history.',
+          ),
+          if (_saveError != null) ...[
+            const SizedBox(height: 16),
+            Text(
+              _saveError!,
+              style: const TextStyle(color: StreakColors.paleOrange),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const Key('confirmDelete'),
+          onPressed: _saving ? null : _delete,
+          style: FilledButton.styleFrom(
+            backgroundColor: StreakColors.paleOrange,
+          ),
+          child: const Text('Delete'),
+        ),
+      ],
+    );
+  }
+}
+
+class _StopDialogue extends StatefulWidget {
+  const _StopDialogue({
+    required this.definition,
+    required this.run,
+    required this.runs,
+    required this.checkIns,
+    required this.saveRuns,
+    required this.now,
+  });
+
+  final Definition definition;
+  final Run run;
+  final List<Run> runs;
+  final List<CheckIn> checkIns;
+  final Future<void> Function(List<Run> runs) saveRuns;
+  final DateTime Function() now;
+
+  @override
+  State<_StopDialogue> createState() => _StopDialogueState();
+}
+
+class _StopDialogueState extends State<_StopDialogue> {
+  var _saving = false;
+  String? _saveError;
+
+  Future<void> _stop() async {
+    if (_saving) return;
+    final stopped = stopRun(
+      run: widget.run,
+      definition: widget.definition,
+      checkIns: widget.checkIns,
+      now: widget.now(),
+    );
+    setState(() => _saving = true);
+    try {
+      await widget.saveRuns([
+        for (final run in widget.runs)
+          if (run.id == stopped.id) stopped else run,
+      ]);
+    } catch (error, stackTrace) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _saveError = 'The streak could not be saved.';
+        });
+      }
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'streak home',
+          context: ErrorDescription('while stopping a streak run'),
+        ),
+      );
+      return;
+    }
+    if (!mounted) return;
+    Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final kind = runKind(widget.run, widget.definition);
+    final goal = widget.run.plannedEndDate ?? widget.definition.endDate;
+    final count = widget.run.extensionCount;
+    final explanation = switch (kind) {
+      RunKind.open =>
+        'The run ends today. Open streaks don\'t fail, so this won\'t count '
+            'as a failure. You can start it again from My Streaks.',
+      RunKind.finite =>
+        'Your goal is ${_formatEndDate(goal!)}. Stopping before then counts '
+            'as a failure. You can start it again from My Streaks.',
+      RunKind.extendable =>
+        count > 0
+            ? 'You already reached your goal, so it finishes as a success and '
+                  'keeps its +$count badge.'
+            : 'You already reached your goal, so it finishes as a success.',
+    };
+    final action = kind == RunKind.extendable ? 'Finish' : 'Stop';
+    return AlertDialog(
+      title: Text('$action this streak?'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(explanation),
+          if (_saveError != null) ...[
+            const SizedBox(height: 16),
+            Text(
+              _saveError!,
+              style: const TextStyle(color: StreakColors.paleOrange),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const Key('confirmStop'),
+          onPressed: _saving ? null : _stop,
+          style: kind == RunKind.finite
+              ? FilledButton.styleFrom(backgroundColor: StreakColors.paleOrange)
+              : null,
+          child: Text(action),
+        ),
+      ],
+    );
+  }
+}
+
 class _FinishDialogue extends StatefulWidget {
   const _FinishDialogue({
     required this.definition,
@@ -1864,6 +2243,22 @@ String _describeSchedule(Schedule schedule) {
     WeeklySpecificDaysSchedule(:final days) =>
       'Weekly, ${days.map((day) => '${_weekdayName(day.weekday)} ${_timesPhrase(day.requiredCount)}').join(', ')}',
   };
+}
+
+Widget _inProgressLabel() {
+  return Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: DecoratedBox(
+      decoration: const BoxDecoration(
+        color: StreakColors.paleGreen,
+        borderRadius: BorderRadius.all(Radius.circular(12)),
+      ),
+      child: const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+        child: Text('In progress'),
+      ),
+    ),
+  );
 }
 
 String _kindWord(RunKind kind) {

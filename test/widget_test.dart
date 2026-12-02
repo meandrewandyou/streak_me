@@ -78,7 +78,7 @@ void main() {
     expect(find.text('End date (optional)'), findsOneWidget);
     await tester.enterText(find.byKey(const Key('streakName')), 'Read');
     final endDate = await _chooseEndDate(tester);
-    await tester.ensureVisible(find.byKey(const Key('saveStreak')));
+    await _scrollToSave(tester);
     await tester.tap(find.byKey(const Key('saveStreak')));
     await tester.pumpAndSettle();
 
@@ -107,7 +107,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('newStreak')));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const Key('saveStreak')));
+    await _scrollToSave(tester);
     await tester.tap(find.byKey(const Key('saveStreak')));
     await tester.pump();
 
@@ -144,7 +144,7 @@ void main() {
     await tester.tap(find.byKey(const Key('newStreak')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('streakName')), 'Read');
-    await tester.ensureVisible(find.byKey(const Key('saveStreak')));
+    await _scrollToSave(tester);
     await tester.tap(find.byKey(const Key('saveStreak')));
     await tester.pumpAndSettle();
 
@@ -202,7 +202,7 @@ void main() {
 
     await tester.tap(find.byTooltip('Increase times per day'));
     await tester.pump();
-    await tester.ensureVisible(find.byKey(const Key('saveStreak')));
+    await _scrollToSave(tester);
     await tester.tap(find.byKey(const Key('saveStreak')));
     await tester.pumpAndSettle();
 
@@ -901,6 +901,469 @@ void main() {
     expect(find.text('Daily, 2 times per day'), findsOneWidget);
   });
 
+  testWidgets('creating a streak starts it today and shows In progress', (
+    tester,
+  ) async {
+    final definitions = <Definition>[];
+    final runs = <Run>[];
+
+    await _pumpWithRuns(
+      tester,
+      definitions: definitions,
+      runs: runs,
+      checkIns: [],
+      now: DateTime.utc(2026, 3, 4, 9),
+    );
+    await tester.pumpAndSettle();
+    await _openNewStreak(tester, 'Read');
+
+    expect(find.text('2026-03-04'), findsOneWidget);
+
+    await _saveNewStreak(tester);
+
+    expect(definitions, hasLength(1));
+    expect(runs, hasLength(1));
+    expect(runs.single.definitionId, definitions.single.id);
+    expect(runs.single.startDate, DateTime.utc(2026, 3, 4));
+    expect(runs.single.notificationTime, isNull);
+    expect(find.text('In progress'), findsOneWidget);
+    expect(find.text('Start'), findsNothing);
+
+    await tester.tap(find.text('Active'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Started 2026-03-04'), findsOneWidget);
+  });
+
+  testWidgets('a chosen start date is stored on the new run', (tester) async {
+    final runs = <Run>[];
+
+    await _pumpWithRuns(
+      tester,
+      definitions: [],
+      runs: runs,
+      checkIns: [],
+      now: DateTime.utc(2026, 3, 4, 9),
+    );
+    await tester.pumpAndSettle();
+    await _openNewStreak(tester, 'Read');
+    await tester.ensureVisible(find.byKey(const Key('streakStartDate')));
+    await tester.tap(find.byKey(const Key('streakStartDate')));
+    await tester.pumpAndSettle();
+    await _pickDay(tester, 20);
+    await _saveNewStreak(tester);
+
+    expect(runs.single.startDate, DateTime.utc(2026, 3, 20));
+  });
+
+  testWidgets('an end date before the start date is rejected', (tester) async {
+    final definitions = <Definition>[];
+    final runs = <Run>[];
+
+    await _pumpWithRuns(
+      tester,
+      definitions: definitions,
+      runs: runs,
+      checkIns: [],
+      now: DateTime.utc(2026, 3, 4, 9),
+    );
+    await tester.pumpAndSettle();
+    await _openNewStreak(tester, 'Read');
+    await tester.ensureVisible(find.byKey(const Key('streakEndDate')));
+    await tester.tap(find.byKey(const Key('streakEndDate')));
+    await tester.pumpAndSettle();
+    await _pickDay(tester, 2);
+    await _saveNewStreak(tester);
+
+    expect(
+      find.text("The end date can't be before the start date."),
+      findsOneWidget,
+    );
+    expect(definitions, isEmpty);
+    expect(runs, isEmpty);
+
+    await tester.tap(find.byKey(const Key('streakEndDate')));
+    await tester.pumpAndSettle();
+    await _pickDay(tester, 4);
+
+    expect(
+      find.text("The end date can't be before the start date."),
+      findsNothing,
+    );
+
+    await _saveNewStreak(tester);
+
+    expect(definitions.single.endDate, DateTime.utc(2026, 3, 4));
+    expect(runs, hasLength(1));
+  });
+
+  testWidgets('a failed run write retries without a second streak', (
+    tester,
+  ) async {
+    final definitions = <Definition>[];
+    final runs = <Run>[];
+    var runWrites = 0;
+    final reported = <FlutterErrorDetails>[];
+    final previous = FlutterError.onError;
+    FlutterError.onError = reported.add;
+
+    try {
+      await tester.pumpWidget(
+        StreakApp(
+          loadDefinitions: () async => List<Definition>.of(definitions),
+          saveDefinitions: (saved) async {
+            definitions
+              ..clear()
+              ..addAll(saved);
+          },
+          loadRuns: () async => List<Run>.of(runs),
+          saveRuns: (saved) async {
+            runWrites += 1;
+            if (runWrites == 1) throw StateError('disk');
+            runs
+              ..clear()
+              ..addAll(saved);
+          },
+          loadCheckIns: _loadNoCheckIns,
+          saveCheckIns: _saveNoCheckIns,
+          now: () => DateTime.utc(2026, 3, 4, 9),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _openNewStreak(tester, 'Read');
+      await _saveNewStreak(tester);
+    } finally {
+      FlutterError.onError = previous;
+    }
+
+    expect(reported, hasLength(1));
+    expect(find.text('The streak could not be saved.'), findsOneWidget);
+    expect(find.text('New streak'), findsOneWidget);
+    expect(definitions, hasLength(1));
+    expect(runs, isEmpty);
+
+    await _saveNewStreak(tester);
+
+    expect(definitions, hasLength(1));
+    expect(runs, hasLength(1));
+    expect(runs.single.definitionId, definitions.single.id);
+    expect(find.text('In progress'), findsOneWidget);
+  });
+
+  testWidgets('a streak with an active run has no Delete', (tester) async {
+    final definitions = [_made(schedule: const DailySchedule(1))];
+
+    await _pumpWithRuns(
+      tester,
+      definitions: definitions,
+      runs: [_startedRun(definitions.single.id, DateTime.utc(2026, 3, 4))],
+      checkIns: [],
+      now: DateTime.utc(2026, 3, 4, 9),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('In progress'), findsOneWidget);
+    expect(find.text('Delete'), findsNothing);
+  });
+
+  testWidgets('Delete asks first, then hides the streak and keeps its runs', (
+    tester,
+  ) async {
+    final definitions = [_made(schedule: const DailySchedule(1))];
+    final runs = [_endedOpenRun(definitions.single.id)];
+
+    await _pumpWithRuns(
+      tester,
+      definitions: definitions,
+      runs: runs,
+      checkIns: [],
+      now: DateTime.utc(2026, 3, 8, 9),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('In progress'), findsNothing);
+
+    await tester.tap(find.byKey(ValueKey('delete-${definitions.single.id}')));
+    await tester.pumpAndSettle();
+
+    expect(_dialogText('Delete this streak?'), findsOneWidget);
+    expect(
+      _dialogText(
+        '"Read" leaves My Streaks and can\'t be restored. '
+        'Its finished runs stay in your history.',
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Read'), findsOneWidget);
+    expect(definitions.single.deletedAt, isNull);
+
+    await tester.tap(find.byKey(ValueKey('delete-${definitions.single.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirmDelete')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Delete this streak?'), findsNothing);
+    expect(find.text('No streaks yet.'), findsOneWidget);
+    expect(definitions.single.deletedAt, DateTime.utc(2026, 3, 8, 9));
+    expect(runs, hasLength(1));
+    expect(runs.single.status, RunStatus.ended);
+  });
+
+  testWidgets('a failed delete keeps the dialog open', (tester) async {
+    final definition = _made(schedule: const DailySchedule(1));
+    final reported = <FlutterErrorDetails>[];
+
+    await tester.pumpWidget(
+      StreakApp(
+        loadDefinitions: () async => [definition],
+        saveDefinitions: (_) async => throw StateError('disk'),
+        loadRuns: () async => [_endedOpenRun(definition.id)],
+        saveRuns: _saveNoRuns,
+        loadCheckIns: _loadNoCheckIns,
+        saveCheckIns: _saveNoCheckIns,
+        now: () => DateTime.utc(2026, 3, 8, 9),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey('delete-${definition.id}')));
+    await tester.pumpAndSettle();
+
+    final previous = FlutterError.onError;
+    FlutterError.onError = reported.add;
+    try {
+      await tester.tap(find.byKey(const Key('confirmDelete')));
+      await tester.pumpAndSettle();
+    } finally {
+      FlutterError.onError = previous;
+    }
+
+    expect(reported, hasLength(1));
+    expect(_dialogText('The streak could not be deleted.'), findsOneWidget);
+    expect(_dialogText('Delete this streak?'), findsOneWidget);
+  });
+
+  testWidgets('Stop asks first, then ends an open run without a failure', (
+    tester,
+  ) async {
+    final definitions = [_made(schedule: const DailySchedule(1))];
+    final runs = [_startedRun(definitions.single.id, DateTime.utc(2026, 3, 4))];
+
+    await _pumpWithRuns(
+      tester,
+      definitions: definitions,
+      runs: runs,
+      checkIns: [],
+      now: DateTime.utc(2026, 3, 4, 9),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Active'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('stop-run-1')));
+    await tester.pumpAndSettle();
+
+    expect(_dialogText('Stop this streak?'), findsOneWidget);
+    expect(
+      _dialogText(
+        'The run ends today. Open streaks don\'t fail, so this won\'t count '
+        'as a failure. You can start it again from My Streaks.',
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('stop-run-1')), findsOneWidget);
+    expect(runs.single.status, RunStatus.active);
+
+    await tester.tap(find.byKey(const ValueKey('stop-run-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirmStop')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Stop this streak?'), findsNothing);
+    expect(find.text('No active streaks.'), findsOneWidget);
+    expect(runs.single.status, RunStatus.ended);
+    expect(runs.single.outcome, RunOutcome.endedOpen);
+    expect(runs.single.endedOn, DateTime.utc(2026, 3, 4));
+
+    await tester.tap(find.text('My Streaks'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('In progress'), findsNothing);
+    expect(
+      find.byKey(ValueKey('start-${definitions.single.id}')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('Stop on a finite run names the goal and counts as failed', (
+    tester,
+  ) async {
+    final definitions = [
+      _made(
+        schedule: const DailySchedule(1),
+        endDate: DateTime.utc(2026, 3, 10),
+      ),
+    ];
+    final runs = [_startedRun(definitions.single.id, DateTime.utc(2026, 3, 4))];
+
+    await _pumpWithRuns(
+      tester,
+      definitions: definitions,
+      runs: runs,
+      checkIns: [],
+      now: DateTime.utc(2026, 3, 4, 9),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Active'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('details-run-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('stop-run-1')));
+    await tester.pumpAndSettle();
+
+    expect(_dialogText('Stop this streak?'), findsOneWidget);
+    expect(
+      _dialogText(
+        'Your goal is 2026-03-10. Stopping before then counts as a failure. '
+        'You can start it again from My Streaks.',
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('confirmStop')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('closeRunDetail')), findsNothing);
+    expect(find.text('No active streaks.'), findsOneWidget);
+    expect(runs.single.outcome, RunOutcome.failed);
+  });
+
+  testWidgets('a kept run shows Finish and ends as a success', (tester) async {
+    final definitions = [
+      _made(
+        schedule: const DailySchedule(1),
+        endDate: DateTime.utc(2026, 3, 3),
+      ),
+    ];
+    final start = DateTime.utc(2026, 3, 3);
+    final runs = [_keptRun(definitions.single.id, start, start)];
+
+    await _pumpWithRuns(
+      tester,
+      definitions: definitions,
+      runs: runs,
+      checkIns: _loggedDays('run-1', [start]),
+      now: DateTime.utc(2026, 3, 4, 9),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Active'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('stop-run-1')),
+        matching: find.text('Finish'),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('stop-run-1')));
+    await tester.pumpAndSettle();
+
+    expect(_dialogText('Finish this streak?'), findsOneWidget);
+    expect(
+      _dialogText(
+        'You already reached your goal, so it finishes as a success.',
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('confirmStop')));
+    await tester.pumpAndSettle();
+
+    expect(runs.single.status, RunStatus.ended);
+    expect(runs.single.outcome, RunOutcome.succeeded);
+  });
+
+  testWidgets('a failed stop keeps the dialog open', (tester) async {
+    final definition = _made(schedule: const DailySchedule(1));
+    final reported = <FlutterErrorDetails>[];
+
+    await tester.pumpWidget(
+      StreakApp(
+        loadDefinitions: () async => [definition],
+        saveDefinitions: (_) async {},
+        loadRuns: () async => [
+          _startedRun(definition.id, DateTime.utc(2026, 3, 4)),
+        ],
+        saveRuns: (_) async => throw StateError('disk'),
+        loadCheckIns: _loadNoCheckIns,
+        saveCheckIns: _saveNoCheckIns,
+        now: () => DateTime.utc(2026, 3, 4, 9),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Active'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('stop-run-1')));
+    await tester.pumpAndSettle();
+
+    final previous = FlutterError.onError;
+    FlutterError.onError = reported.add;
+    try {
+      await tester.tap(find.byKey(const Key('confirmStop')));
+      await tester.pumpAndSettle();
+    } finally {
+      FlutterError.onError = previous;
+    }
+
+    expect(reported, hasLength(1));
+    expect(_dialogText('The streak could not be saved.'), findsOneWidget);
+    expect(_dialogText('Stop this streak?'), findsOneWidget);
+  });
+
+  testWidgets('the streak started last is listed first', (tester) async {
+    final read = _made(schedule: const DailySchedule(1), id: 'read');
+    final walk = _made(
+      schedule: const DailySchedule(1),
+      name: 'Walk',
+      id: 'walk',
+    );
+    Run startedAt(String definitionId, int day) {
+      final result = Run.start(
+        definitionId: definitionId,
+        startDate: DateTime.utc(2026, 11, 26),
+        existing: const [],
+        now: () => DateTime.utc(2026, 11, day, 8),
+        newId: () => 'run-$definitionId',
+      );
+      return (result as RunStarted).run;
+    }
+
+    await _pumpWithRuns(
+      tester,
+      definitions: [read, walk],
+      runs: [startedAt('read', 25), startedAt('walk', 26)],
+      checkIns: [],
+      now: DateTime.utc(2026, 11, 26, 9),
+    );
+    await tester.pumpAndSettle();
+
+    double top(String name) => tester.getTopLeft(find.text(name)).dy;
+    expect(top('Walk'), lessThan(top('Read')));
+
+    await tester.tap(find.text('Active'));
+    await tester.pumpAndSettle();
+
+    expect(top('Walk'), lessThan(top('Read')));
+  });
+
   testWidgets('Details shows an open run and Back returns to the list', (
     tester,
   ) async {
@@ -1109,12 +1572,54 @@ Future<DateTime> _chooseEndDate(WidgetTester tester) async {
 
   expect(find.text('Select date'), findsOneWidget);
   final today = DateTime.now();
-  final day = today.day == 15 ? 14 : 15;
+  await _pickDay(tester, today.day);
+  return DateTime.utc(today.year, today.month, today.day);
+}
+
+Future<void> _scrollToSave(WidgetTester tester) async {
+  FocusManager.instance.primaryFocus?.unfocus();
+  await tester.pumpAndSettle();
+  await tester.scrollUntilVisible(
+    find.byKey(const Key('saveStreak')),
+    200,
+    scrollable: find
+        .descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        )
+        .first,
+  );
+  await tester.ensureVisible(find.byKey(const Key('saveStreak')));
+  await tester.pumpAndSettle();
+}
+
+Run _endedOpenRun(String definitionId) {
+  return _startedRun(definitionId, DateTime.utc(2026, 3, 2)).withScore(
+    updatedAt: DateTime.utc(2026, 3, 4),
+    status: RunStatus.ended,
+    outcome: RunOutcome.endedOpen,
+    endedAt: DateTime.utc(2026, 3, 4),
+    endedOn: DateTime.utc(2026, 3, 3),
+  );
+}
+
+Future<void> _pickDay(WidgetTester tester, int day) async {
   final dialog = find.byType(DatePickerDialog);
   await tester.tap(find.descendant(of: dialog, matching: find.text('$day')));
   await tester.tap(find.descendant(of: dialog, matching: find.text('OK')));
   await tester.pumpAndSettle();
-  return DateTime.utc(today.year, today.month, day);
+}
+
+Future<void> _openNewStreak(WidgetTester tester, String name) async {
+  await tester.tap(find.byKey(const Key('newStreak')));
+  await tester.pumpAndSettle();
+  await tester.enterText(find.byKey(const Key('streakName')), name);
+}
+
+Future<void> _saveNewStreak(WidgetTester tester) async {
+  await _scrollToSave(tester);
+  await tester.tap(find.byKey(const Key('saveStreak')));
+  await tester.pumpAndSettle();
 }
 
 Future<List<Run>> _loadNoRuns() async => const [];

@@ -404,6 +404,121 @@ void main() {
     expect(identical(resolved.run, active), isTrue);
     expect(resolved.awaitingChoice, isFalse);
   });
+
+  group('stopRun', () {
+    Run stop({
+      required DateTime start,
+      required DateTime now,
+      DateTime? endDate,
+      List<DateTime> logs = const [],
+      Run? run,
+    }) {
+      final active = run ?? _run(start);
+      return stopRun(
+        run: active,
+        definition: _definition(const DailySchedule(1), endDate),
+        checkIns: _logs(active.id, start, logs),
+        now: _at(now),
+      );
+    }
+
+    test('an open run ends today without a failure', () {
+      final stopped = stop(
+        start: monday,
+        now: wednesday,
+        logs: [monday, tuesday],
+      );
+
+      expect(stopped.status, RunStatus.ended);
+      expect(stopped.outcome, RunOutcome.endedOpen);
+      expect(stopped.endedOn, wednesday);
+      expect(stopped.endedAt, _at(wednesday));
+      expect(stopped.updatedAt, _at(wednesday));
+      expect(stopped.plannedEndDate, isNull);
+    });
+
+    test('a finite run before its goal fails and keeps the goal', () {
+      final stopped = stop(
+        start: monday,
+        now: wednesday,
+        endDate: sunday,
+        logs: [monday, tuesday],
+      );
+
+      expect(stopped.outcome, RunOutcome.failed);
+      expect(stopped.endedOn, wednesday);
+      expect(stopped.plannedEndDate, sunday);
+    });
+
+    test('an extendable run finishes as a success with its count', () {
+      final kept = _run(monday).withScore(
+        updatedAt: _at(wednesday),
+        plannedEndDate: tuesday,
+        extensionCount: 1,
+        status: RunStatus.active,
+        outcome: RunOutcome.succeeded,
+      );
+
+      final stopped = stop(
+        start: monday,
+        now: friday,
+        endDate: tuesday,
+        logs: [monday, tuesday, wednesday, thursday],
+        run: kept,
+      );
+
+      expect(stopped.status, RunStatus.ended);
+      expect(stopped.outcome, RunOutcome.succeeded);
+      expect(stopped.extensionCount, 1);
+      expect(stopped.endedOn, friday);
+      expect(stopped.plannedEndDate, tuesday);
+    });
+
+    test('an earlier miss keeps the resolved ending', () {
+      final stopped = stop(
+        start: monday,
+        now: thursday,
+        endDate: sunday,
+        logs: [monday],
+      );
+
+      expect(stopped.outcome, RunOutcome.failed);
+      expect(stopped.endedOn, tuesday);
+    });
+
+    test('a waiting goal finishes as a success', () {
+      final stopped = stop(
+        start: monday,
+        now: wednesday,
+        endDate: tuesday,
+        logs: [monday, tuesday],
+      );
+
+      expect(stopped.status, RunStatus.ended);
+      expect(stopped.outcome, RunOutcome.succeeded);
+      expect(stopped.endedOn, tuesday);
+    });
+
+    test('a future start date ends on that start date', () {
+      final stopped = stop(start: friday, now: wednesday);
+
+      expect(stopped.outcome, RunOutcome.endedOpen);
+      expect(stopped.endedOn, friday);
+    });
+
+    test('an ended run is returned unchanged', () {
+      final ended = stop(start: monday, now: wednesday, logs: [monday]);
+
+      final again = stopRun(
+        run: ended,
+        definition: _definition(const DailySchedule(1), null),
+        checkIns: const [],
+        now: _at(friday),
+      );
+
+      expect(identical(again, ended), isTrue);
+    });
+  });
 }
 
 Definition _definition(

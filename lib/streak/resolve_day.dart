@@ -106,6 +106,59 @@ Run applyContinuation({
   };
 }
 
+/// Ends [run] early because the person stopped it.
+///
+/// Days already over are scored first, so an earlier miss or a waiting goal
+/// decides the ending. Otherwise the run ends on the local today, or on its
+/// start date when today is before it: an open run as [RunOutcome.endedOpen],
+/// a finite run as [RunOutcome.failed], and an extendable run as
+/// [RunOutcome.succeeded] with its extension count. An ended run is returned
+/// as it was saved.
+Run stopRun({
+  required Run run,
+  required Definition definition,
+  required List<CheckIn> checkIns,
+  required DateTime now,
+  Weekday weekStartsOn = Weekday.monday,
+}) {
+  if (run.status == RunStatus.ended) return run;
+
+  final resolution = resolveDay(
+    run: run,
+    definition: definition,
+    checkIns: checkIns,
+    now: now,
+    weekStartsOn: weekStartsOn,
+  );
+  final scored = resolution.run;
+  if (scored.status == RunStatus.ended) return scored;
+  if (resolution.awaitingChoice) {
+    return applyContinuation(
+      run: run,
+      definition: definition,
+      checkIns: checkIns,
+      now: now,
+      choice: ContinuationChoice.finish,
+      weekStartsOn: weekStartsOn,
+    );
+  }
+
+  final today = _calendarDay(now);
+  return scored.withScore(
+    updatedAt: now,
+    plannedEndDate: scored.plannedEndDate ?? definition.endDate,
+    extensionCount: scored.extensionCount,
+    status: RunStatus.ended,
+    outcome: switch (runKind(scored, definition)) {
+      RunKind.open => RunOutcome.endedOpen,
+      RunKind.finite => RunOutcome.failed,
+      RunKind.extendable => RunOutcome.succeeded,
+    },
+    endedAt: now,
+    endedOn: today.isBefore(scored.startDate) ? scored.startDate : today,
+  );
+}
+
 DayResolution _resolveOpen({
   required Run run,
   required DateTime today,

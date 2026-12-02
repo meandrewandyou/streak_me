@@ -337,9 +337,63 @@ void main() {
       expect(runKind(ended, _definition()), RunKind.open);
     });
   });
+
+  group('newestFirst', () {
+    test('a newer definition comes first', () {
+      final older = _createdAt('older', DateTime.utc(2026, 11, 1));
+      final newer = _createdAt('newer', DateTime.utc(2026, 11, 2));
+
+      expect(newestFirst([older, newer], const []), [newer, older]);
+    });
+
+    test('a newer run moves an older definition to the top', () {
+      final older = _createdAt('older', DateTime.utc(2026, 11, 1));
+      final newer = _createdAt('newer', DateTime.utc(2026, 11, 2));
+      final runs = [
+        _startedAt('newer', DateTime.utc(2026, 11, 2)),
+        _startedAt('older', DateTime.utc(2026, 11, 3)),
+      ];
+
+      expect(newestFirst([older, newer], runs), [older, newer]);
+    });
+
+    test('ties keep the given order and the input is not changed', () {
+      final same = DateTime.utc(2026, 11, 1);
+      final first = _createdAt('first', same);
+      final second = _createdAt('second', same);
+      final newer = _createdAt('newer', DateTime.utc(2026, 11, 2));
+      final definitions = [first, second, newer];
+
+      expect(newestFirst(definitions, const []), [newer, first, second]);
+      expect(definitions, [first, second, newer]);
+    });
+  });
 }
 
 final _goal = DateTime.utc(2026, 12, 31);
+
+Definition _createdAt(String id, DateTime created) {
+  final result = Definition.create(
+    name: 'Read',
+    schedule: const DailySchedule(1),
+    now: () => created,
+    newId: () => id,
+  );
+  expect(result, isA<DefinitionCreated>());
+  return (result as DefinitionCreated).definition;
+}
+
+Run _startedAt(String definitionId, DateTime created) {
+  return _started(
+    Run.start(
+      definitionId: definitionId,
+      startDate: DateTime.utc(2026, 11, 1),
+      existing: const [],
+      now: () => created,
+      newId: () => 'run-$definitionId',
+    ),
+  );
+}
 
 Definition _definition({DateTime? endDate}) {
   final result = Definition.create(

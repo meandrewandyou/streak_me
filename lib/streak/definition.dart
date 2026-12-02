@@ -14,6 +14,7 @@ final class Definition {
     required this.baselineSchedule,
     this.endDate,
     this.valueName,
+    this.deletedAt,
   });
 
   final String id;
@@ -32,6 +33,10 @@ final class Definition {
   /// Trimmed label for the tracked number. Absent when this streak has no
   /// number. Set only at creation.
   final String? valueName;
+
+  /// UTC instant the person deleted this streak. Absent while it is listed.
+  /// A deleted definition is kept so its finished runs keep their name.
+  final DateTime? deletedAt;
 
   /// Validates [name] and [schedule], then stamps a new definition.
   ///
@@ -85,6 +90,9 @@ final class Definition {
           : schedule,
       endDate: _readEndDate(map['endDate']),
       valueName: _readValueName(map['valueName']),
+      deletedAt: map.containsKey('deletedAt')
+          ? _requiredTimestamp(map['deletedAt'], 'deletedAt')
+          : null,
     );
   }
 
@@ -98,6 +106,7 @@ final class Definition {
       'baselineSchedule': baselineSchedule.toJson(),
       if (endDate != null) 'endDate': _formatDate(endDate!),
       if (valueName != null) 'valueName': valueName,
+      if (deletedAt != null) 'deletedAt': deletedAt!.toUtc().toIso8601String(),
     };
   }
 
@@ -110,6 +119,7 @@ final class Definition {
       other.name == name &&
       other.endDate == endDate &&
       other.valueName == valueName &&
+      other.deletedAt == deletedAt &&
       other.schedule == schedule &&
       other.baselineSchedule == baselineSchedule;
 
@@ -121,6 +131,7 @@ final class Definition {
     name,
     endDate,
     valueName,
+    deletedAt,
     schedule,
     baselineSchedule,
   );
@@ -164,7 +175,25 @@ final class Definition {
         baselineSchedule: baselineSchedule,
         endDate: endDate,
         valueName: valueName,
+        deletedAt: deletedAt,
       ),
+    );
+  }
+
+  /// A copy marked deleted, with [deletedAt] and [updatedAt] set to [now] in
+  /// UTC. Every other field stays.
+  Definition markDeleted(DateTime now) {
+    final stamped = now.toUtc();
+    return Definition._(
+      id: id,
+      createdAt: createdAt,
+      updatedAt: stamped,
+      name: name,
+      schedule: schedule,
+      baselineSchedule: baselineSchedule,
+      endDate: endDate,
+      valueName: valueName,
+      deletedAt: stamped,
     );
   }
 }
