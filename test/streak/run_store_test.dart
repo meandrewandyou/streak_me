@@ -43,6 +43,46 @@ void main() {
     expect(await store.load(), runs);
   });
 
+  test('reloads an ended run and a continued run', () async {
+    final ended = Run.fromJson({
+      'id': 'ended',
+      'createdAt': '2026-11-01T00:00:00.000Z',
+      'updatedAt': '2026-11-28T00:00:00.000Z',
+      'definitionId': 'read',
+      'startDate': '2026-11-01',
+      'status': 'ended',
+      'outcome': 'failed',
+      'endedAt': '2026-11-28T00:00:00.000Z',
+      'endedOn': '2026-11-27',
+      'plannedEndDate': '2026-12-31',
+    });
+    final continued = Run.fromJson({
+      'id': 'continued',
+      'createdAt': '2026-11-01T00:00:00.000Z',
+      'updatedAt': '2026-11-08T00:00:00.000Z',
+      'definitionId': 'run',
+      'startDate': '2026-11-01',
+      'notificationTime': '09:05',
+      'plannedEndDate': '2026-11-07',
+      'extensionCount': 1,
+      'status': 'active',
+      'outcome': 'succeeded',
+    });
+
+    await store.save([ended, continued]);
+
+    final saved = jsonDecode(await file.readAsString());
+    final documents = (saved as Map)['runs'] as List;
+    expect(documents[0]['outcome'], 'failed');
+    expect(documents[0]['endedOn'], '2026-11-27');
+    expect(documents[0]['endedAt'], '2026-11-28T00:00:00.000Z');
+    expect((documents[0] as Map).containsKey('extensionCount'), isFalse);
+    expect(documents[1]['extensionCount'], 1);
+    expect(documents[1]['outcome'], 'succeeded');
+    expect((documents[1] as Map).containsKey('endedAt'), isFalse);
+    expect(await store.load(), [ended, continued]);
+  });
+
   test('a corrupt file throws and the store does not replace it', () async {
     const cases = <String>[
       '{',

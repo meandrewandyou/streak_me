@@ -76,6 +76,45 @@ void main() {
       expect(future.startDate, DateTime.utc(2030, 6, 1));
     });
 
+    test('starts another run after the previous one has ended', () {
+      final ended = Run.fromJson(_ended(outcome: 'endedOpen'));
+      final again = _started(
+        Run.start(
+          definitionId: 'read',
+          startDate: DateTime.utc(2026, 12, 1),
+          existing: [ended],
+          now: () => now,
+          newId: () => 'second',
+        ),
+      );
+
+      expect(again.id, 'second');
+      expect(again.status, RunStatus.active);
+      expect(again.outcome, isNull);
+    });
+
+    test('a continued run still blocks another start', () {
+      final continued = Run.fromJson(
+        _json(
+          outcome: 'succeeded',
+          plannedEndDate: '2026-11-30',
+          extensionCount: 1,
+        ),
+      );
+      final again = Run.start(
+        definitionId: 'read',
+        startDate: DateTime.utc(2026, 12, 1),
+        existing: [continued],
+        now: () => now,
+        newId: () => 'second',
+      );
+
+      expect(again, isA<RunStartRejected>());
+      expect((again as RunStartRejected).errors.map((error) => error.code), [
+        RunStartCode.alreadyActive,
+      ]);
+    });
+
     test('rejects a second active run of the same definition', () {
       final first = _started(
         Run.start(
@@ -187,6 +226,80 @@ void main() {
 
       expect(run.notificationTime, isNull);
       expect(run.startDate, DateTime.utc(2026, 11, 27));
+      expect(run.status, RunStatus.active);
+      expect(run.outcome, isNull);
+      expect(run.extensionCount, 0);
+      expect(run.plannedEndDate, isNull);
+      expect(run.endedAt, isNull);
+      expect(run.endedOn, isNull);
+      expect(run.toJson().containsKey('extensionCount'), isFalse);
+      expect(run.toJson().containsKey('outcome'), isFalse);
+      expect(run.toJson().containsKey('endedAt'), isFalse);
+      expect(run.toJson().containsKey('endedOn'), isFalse);
+      expect(run.toJson().containsKey('plannedEndDate'), isFalse);
+    });
+
+    test(
+      'reloads an ended run with its outcome, ended day, and ended time',
+      () {
+        final run = Run.fromJson(
+          _ended(outcome: 'failed', plannedEndDate: '2026-12-31'),
+        );
+
+        expect(run.status, RunStatus.ended);
+        expect(run.outcome, RunOutcome.failed);
+        expect(run.endedOn, DateTime.utc(2026, 11, 27));
+        expect(run.endedAt, DateTime.utc(2026, 11, 28));
+        expect(run.plannedEndDate, DateTime.utc(2026, 12, 31));
+        expect(run.extensionCount, 0);
+        expect(run.toJson().containsKey('extensionCount'), isFalse);
+        expect(Run.fromJson(run.toJson()), run);
+      },
+    );
+
+    test('reloads a continued run without an ended day', () {
+      final run = Run.fromJson(
+        _json(
+          outcome: 'succeeded',
+          plannedEndDate: '2026-11-07',
+          extensionCount: 2,
+        ),
+      );
+
+      expect(run.status, RunStatus.active);
+      expect(run.outcome, RunOutcome.succeeded);
+      expect(run.extensionCount, 2);
+      expect(run.endedAt, isNull);
+      expect(run.endedOn, isNull);
+      final json = run.toJson();
+      expect(json['outcome'], 'succeeded');
+      expect(json['extensionCount'], 2);
+      expect(json.containsKey('endedAt'), isFalse);
+      expect(json.containsKey('endedOn'), isFalse);
+      expect(Run.fromJson(json), run);
+    });
+
+    test('rejects an ending that does not match the status', () {
+      final cases = <Map<String, Object?>>[
+        _json(outcome: 'failed'),
+        _json(outcome: 'endedOpen'),
+        _json(endedOn: '2026-11-27'),
+        _json(endedAt: '2026-11-28T00:00:00.000Z'),
+        _ended()..remove('outcome'),
+        _ended()..remove('endedAt'),
+        _ended()..remove('endedOn'),
+        _json(status: 'paused'),
+        _json(outcome: 'habit'),
+        _json(extensionCount: -1),
+        _json(extensionCount: 1.5),
+        _json(plannedEndDate: '2026-02-31'),
+        _ended(endedOn: 'yesterday'),
+        <String, Object?>{'id': 'stored', 'status': 'ended'},
+      ];
+
+      for (final json in cases) {
+        expect(() => Run.fromJson(json), throwsFormatException);
+      }
     });
   });
 }
@@ -199,6 +312,12 @@ Run _started(RunStartResult result) {
 Map<String, Object?> _json({
   String startDate = '2026-11-27',
   String? notificationTime,
+  String status = 'active',
+  String? outcome,
+  String? plannedEndDate,
+  String? endedAt,
+  String? endedOn,
+  Object? extensionCount,
 }) {
   return {
     'id': 'stored-run',
@@ -207,6 +326,28 @@ Map<String, Object?> _json({
     'definitionId': 'read',
     'startDate': startDate,
     'notificationTime': ?notificationTime,
-    'status': 'active',
+    'plannedEndDate': ?plannedEndDate,
+    'extensionCount': ?extensionCount,
+    'status': status,
+    'outcome': ?outcome,
+    'endedAt': ?endedAt,
+    'endedOn': ?endedOn,
   };
+}
+
+Map<String, Object?> _ended({
+  String outcome = 'endedOpen',
+  String? plannedEndDate,
+  String endedOn = '2026-11-27',
+  int? extensionCount,
+}) {
+  return _json(
+    status: 'ended',
+    outcome: outcome,
+    plannedEndDate: plannedEndDate,
+    endedAt: '2026-11-28T00:00:00.000Z',
+    endedOn: endedOn,
+    extensionCount: extensionCount,
+    notificationTime: null,
+  );
 }

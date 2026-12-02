@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:streak_me/streak/run.dart';
 import 'package:streak_me/streak/streak_stats.dart';
 
 void main() {
@@ -91,6 +92,22 @@ void main() {
     expect(stats.longestRun, 4);
     expect(stats.timesSucceeded, 1);
     expect(stats.timesFailed, 1);
+  });
+
+  test('a kept-active success counts through today', () {
+    final stats = streakStats(definitionId, [
+      ActiveStreakRun(
+        definitionId: definitionId,
+        startDate: _day(2026, 3, 1),
+        outcome: RunOutcome.succeeded,
+        today: _day(2026, 3, 4),
+      ),
+    ]);
+
+    expect(stats.timesStarted, 1);
+    expect(stats.timesSucceeded, 1);
+    expect(stats.timesFailed, 0);
+    expect(stats.longestRun, 4);
   });
 
   test('a run for another definition is ignored', () {

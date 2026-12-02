@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +7,7 @@ import 'package:streak_me/streak/check_in.dart';
 import 'package:streak_me/streak/check_in_store.dart';
 import 'package:streak_me/streak/definition.dart';
 import 'package:streak_me/streak/definition_store.dart';
+import 'package:streak_me/streak/resolve_day.dart';
 import 'package:streak_me/streak/run.dart';
 import 'package:streak_me/streak/run_store.dart';
 import 'package:streak_me/streak/streak_stats.dart';
@@ -102,24 +104,36 @@ class _StreakHome extends StatefulWidget {
 }
 
 class _StreakHomeState extends State<_StreakHome>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   _HomeLoad _load = _HomeLoad.waiting;
   List<Definition> _definitions = const [];
   List<Run> _runs = const [];
   List<CheckIn> _checkIns = const [];
+  String? _saveError;
+  Timer? _midnightTimer;
+  bool _showingFinish = false;
   late final TabController _tabs;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _tabs = TabController(length: 2, vsync: this);
     _reload();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _midnightTimer?.cancel();
     _tabs.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || _load != _HomeLoad.ready) return;
+    _applyResolution(_definitions, _runs, _checkIns);
   }
 
   DateTime _now() => (widget.now ?? DateTime.now)();
@@ -132,12 +146,7 @@ class _StreakHomeState extends State<_StreakHome>
       final runs = await widget.loadRuns();
       final checkIns = await widget.loadCheckIns();
       if (!mounted) return;
-      setState(() {
-        _definitions = definitions;
-        _runs = runs;
-        _checkIns = checkIns;
-        _load = _HomeLoad.ready;
-      });
+      await _applyResolution(definitions, runs, checkIns);
     } on FormatException {
       if (!mounted) return;
       setState(() => _load = _HomeLoad.failed);
@@ -219,9 +228,119 @@ class _StreakHomeState extends State<_StreakHome>
 
   bool _hasActiveRun(String definitionId) {
     for (final run in _runs) {
-      if (run.definitionId == definitionId) return true;
+      if (run.definitionId == definitionId && run.status == RunStatus.active) {
+        return true;
+      }
     }
     return false;
+  }
+
+  Future<void> _applyResolution(
+    List<Definition> definitions,
+    List<Run> runs,
+    List<CheckIn> checkIns,
+  ) async {
+    if (!mounted) return;
+    final now = _now();
+    final resolved = [
+      for (final run in runs)
+        resolveDay(
+          run: run,
+          definition: _definitionIn(definitions, run),
+          checkIns: checkIns,
+          now: now,
+        ).run,
+    ];
+    if (!_sameRuns(runs, resolved)) {
+      try {
+        await widget.saveRuns(resolved);
+      } catch (error, stackTrace) {
+        if (!mounted) return;
+        setState(() {
+          _definitions = definitions;
+          _runs = runs;
+          _checkIns = checkIns;
+          _load = _HomeLoad.ready;
+          _saveError = 'The streak could not be saved.';
+        });
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: error,
+            stack: stackTrace,
+            library: 'streak home',
+            context: ErrorDescription('while saving a resolved run'),
+          ),
+        );
+        _scheduleMidnight();
+        return;
+      }
+      runs = resolved;
+    }
+    if (!mounted) return;
+    setState(() {
+      _definitions = definitions;
+      _runs = runs;
+      _checkIns = checkIns;
+      _load = _HomeLoad.ready;
+      _saveError = null;
+    });
+    _scheduleMidnight();
+    _scheduleFinish();
+  }
+
+  void _scheduleMidnight() {
+    _midnightTimer?.cancel();
+    final now = _now();
+    var nextMidnight = DateTime(now.year, now.month, now.day + 1);
+    if (!nextMidnight.isAfter(now)) {
+      nextMidnight = nextMidnight.add(const Duration(days: 1));
+    }
+    _midnightTimer = Timer(nextMidnight.difference(now), () {
+      if (!mounted || _load != _HomeLoad.ready) return;
+      _applyResolution(_definitions, _runs, _checkIns);
+    });
+  }
+
+  void _scheduleFinish() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _offerFinish();
+    });
+  }
+
+  Future<void> _offerFinish() async {
+    if (!mounted || _showingFinish || _saveError != null) return;
+    final now = _now();
+    Run? waiting;
+    for (final run in _runs) {
+      final resolution = resolveDay(
+        run: run,
+        definition: _definitionIn(_definitions, run),
+        checkIns: _checkIns,
+        now: now,
+      );
+      if (!resolution.awaitingChoice) continue;
+      waiting = resolution.run;
+      break;
+    }
+    if (waiting == null) return;
+    final definition = _definitionIn(_definitions, waiting);
+    if (definition == null) return;
+    final run = waiting;
+    _showingFinish = true;
+    final saved = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => _FinishDialogue(
+        definition: definition,
+        run: run,
+        runs: _runs,
+        checkIns: _checkIns,
+        saveRuns: widget.saveRuns,
+        now: _now,
+      ),
+    );
+    _showingFinish = false;
+    if (saved == true && mounted) await _reload();
   }
 
   int _loggedToday(Run run) {
@@ -281,16 +400,30 @@ class _StreakHomeState extends State<_StreakHome>
   }
 
   Widget _readyBody() {
-    return TabBarView(
-      controller: _tabs,
+    return Column(
       children: [
-        Column(
-          children: [
-            Expanded(child: _definitionList()),
-            _newStreakButton(onPressed: _openForm),
-          ],
+        if (_saveError != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+            child: Text(
+              _saveError!,
+              style: const TextStyle(color: StreakColors.paleOrange),
+            ),
+          ),
+        Expanded(
+          child: TabBarView(
+            controller: _tabs,
+            children: [
+              Column(
+                children: [
+                  Expanded(child: _definitionList()),
+                  _newStreakButton(onPressed: _openForm),
+                ],
+              ),
+              _activeList(),
+            ],
+          ),
         ),
-        _activeList(),
       ],
     );
   }
@@ -308,11 +441,12 @@ class _StreakHomeState extends State<_StreakHome>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(definition.name),
+              _nameRow(definition.name, _badgeCount(definition.id, _runs)),
               Text(_describeSchedule(definition.schedule)),
               if (definition.endDate != null)
                 Text('Ends ${_formatEndDate(definition.endDate!)}'),
-              for (final line in _statLines(definition, _runs)) Text(line),
+              for (final line in _statLines(definition, _runs, _today()))
+                Text(line),
               if (!_hasActiveRun(definition.id))
                 TextButton(
                   key: ValueKey('start-${definition.id}'),
@@ -334,7 +468,7 @@ class _StreakHomeState extends State<_StreakHome>
   Widget _activeList() {
     final runs = [
       for (final run in _runs)
-        if (_definitionFor(run) != null) run,
+        if (run.status == RunStatus.active && _definitionFor(run) != null) run,
     ];
     if (runs.isEmpty) {
       return const Center(child: Text('No active streaks.'));
@@ -352,7 +486,7 @@ class _StreakHomeState extends State<_StreakHome>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(definition.name),
+              _nameRow(definition.name, _badgeCount(definition.id, _runs)),
               Text('Started ${_formatEndDate(run.startDate)}'),
               Text('Logged today $logged'),
               TextButton(
@@ -1431,6 +1565,127 @@ class _LogCheckInFormState extends State<_LogCheckInForm> {
   }
 }
 
+class _FinishDialogue extends StatefulWidget {
+  const _FinishDialogue({
+    required this.definition,
+    required this.run,
+    required this.runs,
+    required this.checkIns,
+    required this.saveRuns,
+    required this.now,
+  });
+
+  final Definition definition;
+  final Run run;
+  final List<Run> runs;
+  final List<CheckIn> checkIns;
+  final Future<void> Function(List<Run> runs) saveRuns;
+  final DateTime Function() now;
+
+  @override
+  State<_FinishDialogue> createState() => _FinishDialogueState();
+}
+
+class _FinishDialogueState extends State<_FinishDialogue> {
+  var _saving = false;
+  String? _saveError;
+
+  Future<void> _choose(ContinuationChoice choice) async {
+    setState(() {
+      _saving = true;
+      _saveError = null;
+    });
+    final chosen = applyContinuation(
+      run: widget.run,
+      definition: widget.definition,
+      checkIns: widget.checkIns,
+      now: widget.now(),
+      choice: choice,
+    );
+    final runs = [
+      for (final run in widget.runs)
+        if (run.id == chosen.id) chosen else run,
+    ];
+    try {
+      await widget.saveRuns(runs);
+    } catch (error, stackTrace) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _saveError = 'The streak could not be saved.';
+        });
+      }
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'streak home',
+          context: ErrorDescription('while saving a finish choice'),
+        ),
+      );
+      return;
+    }
+    if (!mounted) return;
+    Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final length = _goalLength(widget.run);
+    final stats = _dialogueStats(
+      widget.definition,
+      widget.run,
+      widget.runs,
+      _localCalendarDay(widget.now()),
+    );
+    final days = length == 1 ? '1 day' : '$length days';
+    return PopScope(
+      canPop: false,
+      child: AlertDialog(
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('You finished ${widget.definition.name}.'),
+              Text(days),
+              Text('Times started ${stats.timesStarted}'),
+              Text('Longest run ${stats.longestRun}'),
+              Text('Times succeeded ${stats.timesSucceeded}'),
+              Text('Times failed ${stats.timesFailed}'),
+              const Text('Keep this streak active?'),
+              const Text(
+                "You can't fail this streak anymore, but if you keep it active you get a +N badge on this streak, even when it finishes.",
+              ),
+              if (_saveError != null) ...[
+                const SizedBox(height: 16),
+                Text(
+                  _saveError!,
+                  style: const TextStyle(color: StreakColors.paleOrange),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: _saving
+                ? null
+                : () => _choose(ContinuationChoice.keepActive),
+            child: const Text('Keep it active'),
+          ),
+          FilledButton(
+            onPressed: _saving
+                ? null
+                : () => _choose(ContinuationChoice.finish),
+            child: const Text('Finish'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 String _shapeWords(Schedule schedule) {
   return switch (schedule) {
     DailySchedule() => 'Daily',
@@ -1439,10 +1694,9 @@ String _shapeWords(Schedule schedule) {
   };
 }
 
-List<String> _statLines(Definition definition, List<Run> runs) {
+List<String> _statLines(Definition definition, List<Run> runs, DateTime today) {
   final stats = streakStats(definition.id, [
-    for (final run in runs)
-      ActiveStreakRun(definitionId: run.definitionId, startDate: run.startDate),
+    for (final run in runs) _countedRun(run, today),
   ]);
   return [
     'Times started ${stats.timesStarted}',
@@ -1452,6 +1706,71 @@ List<String> _statLines(Definition definition, List<Run> runs) {
       'Times failed ${stats.timesFailed}',
     ],
   ];
+}
+
+StreakRun _countedRun(Run run, DateTime today) {
+  if (run.status == RunStatus.ended &&
+      run.outcome != null &&
+      run.endedOn != null) {
+    return EndedStreakRun(
+      definitionId: run.definitionId,
+      startDate: run.startDate,
+      endedDate: run.endedOn!,
+      outcome: run.outcome!,
+    );
+  }
+  if (run.outcome == RunOutcome.succeeded) {
+    return ActiveStreakRun(
+      definitionId: run.definitionId,
+      startDate: run.startDate,
+      outcome: run.outcome,
+      today: today,
+    );
+  }
+  return ActiveStreakRun(
+    definitionId: run.definitionId,
+    startDate: run.startDate,
+  );
+}
+
+int _goalLength(Run run) {
+  final goal = run.plannedEndDate;
+  if (goal == null || goal.isBefore(run.startDate)) return 0;
+  return goal.difference(run.startDate).inDays + 1;
+}
+
+StreakStats _dialogueStats(
+  Definition definition,
+  Run waiting,
+  List<Run> runs,
+  DateTime today,
+) {
+  final others = streakStats(definition.id, [
+    for (final run in runs)
+      if (run.id != waiting.id) _countedRun(run, today),
+  ]);
+  final length = _goalLength(waiting);
+  return StreakStats(
+    timesStarted: others.timesStarted + 1,
+    longestRun: length > others.longestRun ? length : others.longestRun,
+    timesSucceeded: others.timesSucceeded + 1,
+    timesFailed: others.timesFailed,
+  );
+}
+
+bool _sameRuns(List<Run> left, List<Run> right) {
+  if (left.length != right.length) return false;
+  for (var i = 0; i < left.length; i++) {
+    if (left[i] != right[i]) return false;
+  }
+  return true;
+}
+
+Definition? _definitionIn(List<Definition> definitions, Run run) {
+  for (final definition in definitions) {
+    if (definition.id == run.definitionId) return definition;
+  }
+  return null;
 }
 
 String _describeSchedule(Schedule schedule) {
@@ -1466,6 +1785,32 @@ String _describeSchedule(Schedule schedule) {
 }
 
 String _timesPhrase(int count) => '$count ${count == 1 ? 'time' : 'times'}';
+
+int _badgeCount(String definitionId, List<Run> runs) {
+  var greatest = 0;
+  for (final run in runs) {
+    if (run.definitionId != definitionId) continue;
+    if (run.extensionCount > greatest) greatest = run.extensionCount;
+  }
+  return greatest;
+}
+
+Widget _nameRow(String name, int copies) {
+  return Row(
+    children: [
+      Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis)),
+      if (copies >= 1)
+        Tooltip(
+          message: '+$copies days',
+          triggerMode: TooltipTriggerMode.tap,
+          child: Padding(
+            padding: const EdgeInsets.only(left: 8),
+            child: Text('+$copies'),
+          ),
+        ),
+    ],
+  );
+}
 
 String _countTooltip(String action, String label) {
   final lowered = label[0].toLowerCase() + label.substring(1);

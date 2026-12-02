@@ -366,6 +366,457 @@ void main() {
     expect(reported, hasLength(1));
     FlutterError.onError = previous;
   });
+
+  testWidgets('a missed day leaves Active and Start comes back', (
+    tester,
+  ) async {
+    final definition = _made(schedule: const DailySchedule(1));
+    final run = _startedRun(definition.id, DateTime.utc(2026, 3, 2));
+    final saved = <List<Run>>[];
+
+    await tester.pumpWidget(
+      StreakApp(
+        loadDefinitions: () async => [definition],
+        saveDefinitions: (_) async {},
+        loadRuns: () async => [run],
+        saveRuns: (runs) async => saved.add(runs),
+        loadCheckIns: _loadNoCheckIns,
+        saveCheckIns: _saveNoCheckIns,
+        now: () => DateTime.utc(2026, 3, 3, 8, 30),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Longest run 1'), findsOneWidget);
+    expect(find.text('Start'), findsOneWidget);
+    expect(saved.single.single.status, RunStatus.ended);
+    expect(saved.single.single.outcome, RunOutcome.endedOpen);
+
+    await tester.tap(find.text('Active'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('No active streaks.'), findsOneWidget);
+  });
+
+  testWidgets('a failed resolution save keeps the loaded run', (tester) async {
+    final definition = _made(
+      schedule: const DailySchedule(1),
+      endDate: DateTime.utc(2026, 3, 10),
+    );
+    final run = _startedRun(definition.id, DateTime.utc(2026, 3, 2));
+    final reported = <FlutterErrorDetails>[];
+    final previous = FlutterError.onError;
+    FlutterError.onError = reported.add;
+
+    await tester.pumpWidget(
+      StreakApp(
+        loadDefinitions: () async => [definition],
+        saveDefinitions: (_) async {},
+        loadRuns: () async => [run],
+        saveRuns: (_) async => throw StateError('disk'),
+        loadCheckIns: _loadNoCheckIns,
+        saveCheckIns: _saveNoCheckIns,
+        now: () => DateTime.utc(2026, 3, 3, 8, 30),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('The streak could not be saved.'), findsOneWidget);
+    expect(find.text('Times failed 0'), findsOneWidget);
+    expect(find.text('Start'), findsNothing);
+    expect(reported, hasLength(1));
+
+    await tester.tap(find.text('Active'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Check-in'), findsOneWidget);
+    FlutterError.onError = previous;
+  });
+
+  testWidgets('the finish dialogue stays until an answer', (tester) async {
+    final definition = _made(
+      schedule: const DailySchedule(1),
+      endDate: DateTime.utc(2026, 3, 2),
+    );
+    final earlier =
+        _startedRun(
+          definition.id,
+          DateTime.utc(2026, 1, 1),
+          id: 'run-earlier',
+        ).withScore(
+          updatedAt: DateTime.utc(2026, 1, 3),
+          status: RunStatus.ended,
+          outcome: RunOutcome.failed,
+          endedAt: DateTime.utc(2026, 1, 3),
+          endedOn: DateTime.utc(2026, 1, 3),
+        );
+    final run = _startedRun(definition.id, DateTime.utc(2026, 3, 2));
+
+    await tester.pumpWidget(
+      StreakApp(
+        loadDefinitions: () async => [definition],
+        saveDefinitions: (_) async {},
+        loadRuns: () async => [earlier, run],
+        saveRuns: (_) async {},
+        loadCheckIns: () async =>
+            _loggedDays('run-1', [DateTime.utc(2026, 3, 2)]),
+        saveCheckIns: _saveNoCheckIns,
+        now: () => DateTime.utc(2026, 3, 2, 20),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('You finished Read.'), findsOneWidget);
+    expect(find.text('1 day'), findsOneWidget);
+    expect(_dialogText('Times started 2'), findsOneWidget);
+    expect(_dialogText('Longest run 3'), findsOneWidget);
+    expect(find.text('Times succeeded 1'), findsOneWidget);
+    expect(_dialogText('Times failed 1'), findsOneWidget);
+    expect(find.text('Keep this streak active?'), findsOneWidget);
+    expect(
+      find.text(
+        "You can't fail this streak anymore, but if you keep it active you get a +N badge on this streak, even when it finishes.",
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tapAt(const Offset(8, 8));
+    await tester.pump();
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+
+    expect(find.text('You finished Read.'), findsOneWidget);
+    expect(find.text('Finish'), findsOneWidget);
+  });
+
+  testWidgets('an empty goal says 0 days', (tester) async {
+    final definition = _made(
+      schedule: const DailySchedule(1),
+      endDate: DateTime.utc(2026, 3, 2),
+    );
+    final run = _startedRun(definition.id, DateTime.utc(2026, 3, 4));
+
+    await tester.pumpWidget(
+      StreakApp(
+        loadDefinitions: () async => [definition],
+        saveDefinitions: (_) async {},
+        loadRuns: () async => [run],
+        saveRuns: (_) async {},
+        loadCheckIns: _loadNoCheckIns,
+        saveCheckIns: _saveNoCheckIns,
+        now: () => DateTime.utc(2026, 3, 4, 9),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('You finished Read.'), findsOneWidget);
+    expect(find.text('0 days'), findsOneWidget);
+    expect(_dialogText('Longest run 0'), findsOneWidget);
+    expect(find.text('Times succeeded 1'), findsOneWidget);
+  });
+
+  testWidgets('Finish ends the run and the next dialogue waits', (
+    tester,
+  ) async {
+    final read = _made(
+      schedule: const DailySchedule(1),
+      endDate: DateTime.utc(2026, 3, 2),
+    );
+    final walk = _made(
+      name: 'Walk',
+      schedule: const DailySchedule(1),
+      endDate: DateTime.utc(2026, 3, 2),
+      id: 'def456def456def456def456def456de',
+    );
+    final stored = [
+      _startedRun(read.id, DateTime.utc(2026, 3, 2)),
+      _startedRun(walk.id, DateTime.utc(2026, 3, 2), id: 'run-2'),
+    ];
+
+    await tester.pumpWidget(
+      StreakApp(
+        loadDefinitions: () async => [read, walk],
+        saveDefinitions: (_) async {},
+        loadRuns: () async => stored,
+        saveRuns: (runs) async {
+          stored
+            ..clear()
+            ..addAll(runs);
+        },
+        loadCheckIns: () async => [
+          ..._loggedDays('run-1', [DateTime.utc(2026, 3, 2)]),
+          ..._loggedDays('run-2', [DateTime.utc(2026, 3, 2)], prefix: 'walk'),
+        ],
+        saveCheckIns: _saveNoCheckIns,
+        now: () => DateTime.utc(2026, 3, 2, 20),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('You finished Read.'), findsOneWidget);
+    expect(find.text('You finished Walk.'), findsNothing);
+
+    await tester.tap(find.text('Finish'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('You finished Read.'), findsNothing);
+    expect(find.text('You finished Walk.'), findsOneWidget);
+    expect(stored.first.status, RunStatus.ended);
+    expect(stored.first.outcome, RunOutcome.succeeded);
+    expect(stored.first.extensionCount, 0);
+    expect(stored.first.toJson().containsKey('extensionCount'), isFalse);
+    expect(stored.last.outcome, isNull);
+    expect(find.text('+1'), findsNothing);
+  });
+
+  testWidgets('Keep it active stays a success after a later miss', (
+    tester,
+  ) async {
+    final definition = _made(
+      schedule: const DailySchedule(1),
+      endDate: DateTime.utc(2026, 3, 4),
+    );
+    final stored = [_startedRun(definition.id, DateTime.utc(2026, 3, 2))];
+    var clock = DateTime.utc(2026, 3, 4, 18);
+
+    await tester.pumpWidget(
+      StreakApp(
+        loadDefinitions: () async => [definition],
+        saveDefinitions: (_) async {},
+        loadRuns: () async => stored,
+        saveRuns: (runs) async {
+          stored
+            ..clear()
+            ..addAll(runs);
+        },
+        loadCheckIns: () async => _loggedDays('run-1', [
+          DateTime.utc(2026, 3, 2),
+          DateTime.utc(2026, 3, 3),
+          DateTime.utc(2026, 3, 4),
+        ]),
+        saveCheckIns: _saveNoCheckIns,
+        now: () => clock,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Keep it active'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('You finished Read.'), findsNothing);
+    expect(find.text('Start'), findsNothing);
+    expect(stored.single.status, RunStatus.active);
+    expect(stored.single.outcome, RunOutcome.succeeded);
+
+    clock = DateTime.utc(2026, 3, 6, 9);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(find.text('You finished Read.'), findsNothing);
+    expect(find.text('Times succeeded 1'), findsOneWidget);
+    expect(find.text('Times failed 0'), findsOneWidget);
+    expect(find.text('Start'), findsOneWidget);
+    expect(stored.single.status, RunStatus.ended);
+    expect(stored.single.outcome, RunOutcome.succeeded);
+    expect(stored.single.extensionCount, 0);
+  });
+
+  testWidgets('a failed finish save keeps the dialogue open', (tester) async {
+    final definition = _made(
+      schedule: const DailySchedule(1),
+      endDate: DateTime.utc(2026, 3, 2),
+    );
+    final stored = [_startedRun(definition.id, DateTime.utc(2026, 3, 2))];
+    var writes = 0;
+    final reported = <FlutterErrorDetails>[];
+    final previous = FlutterError.onError;
+    FlutterError.onError = reported.add;
+
+    await tester.pumpWidget(
+      StreakApp(
+        loadDefinitions: () async => [definition],
+        saveDefinitions: (_) async {},
+        loadRuns: () async => stored,
+        saveRuns: (runs) async {
+          writes += 1;
+          if (writes > 1) throw StateError('disk');
+          stored
+            ..clear()
+            ..addAll(runs);
+        },
+        loadCheckIns: () async =>
+            _loggedDays('run-1', [DateTime.utc(2026, 3, 2)]),
+        saveCheckIns: _saveNoCheckIns,
+        now: () => DateTime.utc(2026, 3, 2, 20),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Finish'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('You finished Read.'), findsOneWidget);
+    expect(find.text('The streak could not be saved.'), findsOneWidget);
+    expect(stored.single.outcome, isNull);
+    expect(stored.single.status, RunStatus.active);
+    expect(reported, hasLength(1));
+    FlutterError.onError = previous;
+  });
+
+  testWidgets('a completed extra copy shows +N on both cards', (tester) async {
+    final definition = _made(
+      schedule: const DailySchedule(1),
+      endDate: DateTime.utc(2026, 3, 4),
+    );
+    final stored = [
+      _keptRun(
+        definition.id,
+        DateTime.utc(2026, 3, 2),
+        DateTime.utc(2026, 3, 4),
+      ),
+    ];
+
+    await tester.pumpWidget(
+      StreakApp(
+        loadDefinitions: () async => [definition],
+        saveDefinitions: (_) async {},
+        loadRuns: () async => stored,
+        saveRuns: (runs) async {
+          stored
+            ..clear()
+            ..addAll(runs);
+        },
+        loadCheckIns: () async => _loggedDays('run-1', [
+          DateTime.utc(2026, 3, 2),
+          DateTime.utc(2026, 3, 3),
+          DateTime.utc(2026, 3, 4),
+          DateTime.utc(2026, 3, 5),
+          DateTime.utc(2026, 3, 6),
+          DateTime.utc(2026, 3, 7),
+        ]),
+        saveCheckIns: _saveNoCheckIns,
+        now: () => DateTime.utc(2026, 3, 8, 9),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(stored.single.extensionCount, 1);
+    expect(stored.single.status, RunStatus.active);
+    expect(find.text('+1'), findsOneWidget);
+    expect(find.text('You finished Read.'), findsNothing);
+
+    await tester.tap(find.text('+1'));
+    await tester.pump();
+    expect(find.text('+1 days'), findsOneWidget);
+    await _dismissTooltip(tester);
+
+    await tester.tap(find.text('Active'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('+1'), findsWidgets);
+    await tester.tap(find.text('+1').last);
+    await tester.pump();
+    expect(find.text('+1 days'), findsOneWidget);
+    await _dismissTooltip(tester);
+  });
+
+  testWidgets('My Streaks keeps the greatest +N after the run ends', (
+    tester,
+  ) async {
+    final definition = _made(
+      schedule: const DailySchedule(1),
+      endDate: DateTime.utc(2026, 3, 4),
+    );
+    final earlier = _endedCopy(
+      definition.id,
+      id: 'run-1',
+      copies: 1,
+      start: DateTime.utc(2026, 1, 1),
+      goal: DateTime.utc(2026, 1, 3),
+      endedOn: DateTime.utc(2026, 1, 8),
+    );
+    final later = _endedCopy(
+      definition.id,
+      id: 'run-2',
+      copies: 2,
+      start: DateTime.utc(2026, 2, 1),
+      goal: DateTime.utc(2026, 2, 3),
+      endedOn: DateTime.utc(2026, 2, 12),
+    );
+
+    await tester.pumpWidget(
+      StreakApp(
+        loadDefinitions: () async => [definition],
+        saveDefinitions: (_) async {},
+        loadRuns: () async => [earlier, later],
+        saveRuns: (_) async {},
+        loadCheckIns: _loadNoCheckIns,
+        saveCheckIns: _saveNoCheckIns,
+        now: () => DateTime.utc(2026, 3, 8, 9),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('+2'), findsOneWidget);
+    expect(find.text('+1'), findsNothing);
+
+    await tester.tap(find.text('+2'));
+    await tester.pump();
+    expect(find.text('+2 days'), findsOneWidget);
+    await _dismissTooltip(tester);
+
+    await tester.tap(find.text('Active'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('No active streaks.'), findsOneWidget);
+
+    await tester.tap(find.text('My Streaks'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('+2'), findsOneWidget);
+    expect(find.text('+1'), findsNothing);
+  });
+
+  testWidgets('a short extra copy does not show +N', (tester) async {
+    final definition = _made(
+      schedule: const DailySchedule(1),
+      endDate: DateTime.utc(2026, 3, 4),
+    );
+    final stored = [
+      _keptRun(
+        definition.id,
+        DateTime.utc(2026, 3, 2),
+        DateTime.utc(2026, 3, 4),
+      ),
+    ];
+
+    await tester.pumpWidget(
+      StreakApp(
+        loadDefinitions: () async => [definition],
+        saveDefinitions: (_) async {},
+        loadRuns: () async => stored,
+        saveRuns: (runs) async {
+          stored
+            ..clear()
+            ..addAll(runs);
+        },
+        loadCheckIns: () async => _loggedDays('run-1', [
+          DateTime.utc(2026, 3, 2),
+          DateTime.utc(2026, 3, 3),
+          DateTime.utc(2026, 3, 4),
+        ]),
+        saveCheckIns: _saveNoCheckIns,
+        now: () => DateTime.utc(2026, 3, 6, 9),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(stored.single.status, RunStatus.ended);
+    expect(stored.single.outcome, RunOutcome.succeeded);
+    expect(stored.single.extensionCount, 0);
+    expect(find.text('+1'), findsNothing);
+    expect(find.text('Start'), findsOneWidget);
+  });
 }
 
 Future<DateTime> _chooseEndDate(WidgetTester tester) async {
@@ -390,6 +841,13 @@ Future<void> _saveNoRuns(List<Run> runs) async {}
 Future<List<CheckIn>> _loadNoCheckIns() async => const [];
 
 Future<void> _saveNoCheckIns(List<CheckIn> checkIns) async {}
+
+Finder _dialogText(String text) {
+  return find.descendant(
+    of: find.byType(AlertDialog),
+    matching: find.text(text),
+  );
+}
 
 TextButton _newStreakButton(WidgetTester tester) {
   return tester.widget<TextButton>(
@@ -427,6 +885,7 @@ Definition _made({
   String name = 'Read',
   String? valueName,
   DateTime? endDate,
+  String id = 'abc123abc123abc123abc123abc123ab',
 }) {
   final result = Definition.create(
     name: name,
@@ -434,8 +893,75 @@ Definition _made({
     valueName: valueName,
     endDate: endDate,
     now: () => DateTime.utc(2026, 11, 24, 15, 4, 5),
-    newId: () => 'abc123abc123abc123abc123abc123ab',
+    newId: () => id,
   );
   expect(result, isA<DefinitionCreated>());
   return (result as DefinitionCreated).definition;
+}
+
+Future<void> _dismissTooltip(WidgetTester tester) async {
+  await tester.pump(const Duration(seconds: 2));
+  await tester.pumpAndSettle();
+}
+
+Run _keptRun(String definitionId, DateTime start, DateTime goal) {
+  return _startedRun(definitionId, start).withScore(
+    updatedAt: DateTime.utc(2026, 3, 4, 18),
+    plannedEndDate: goal,
+    status: RunStatus.active,
+    outcome: RunOutcome.succeeded,
+  );
+}
+
+Run _endedCopy(
+  String definitionId, {
+  required String id,
+  required int copies,
+  required DateTime start,
+  required DateTime goal,
+  required DateTime endedOn,
+}) {
+  return _startedRun(definitionId, start, id: id).withScore(
+    updatedAt: endedOn,
+    plannedEndDate: goal,
+    extensionCount: copies,
+    status: RunStatus.ended,
+    outcome: RunOutcome.succeeded,
+    endedAt: endedOn,
+    endedOn: endedOn,
+  );
+}
+
+Run _startedRun(String definitionId, DateTime start, {String id = 'run-1'}) {
+  final result = Run.start(
+    definitionId: definitionId,
+    startDate: start,
+    existing: const [],
+    now: () => DateTime.utc(2026, 3, 1),
+    newId: () => id,
+  );
+  expect(result, isA<RunStarted>());
+  return (result as RunStarted).run;
+}
+
+List<CheckIn> _loggedDays(
+  String runId,
+  List<DateTime> days, {
+  String prefix = 'check',
+}) {
+  final logs = <CheckIn>[];
+  for (var i = 0; i < days.length; i++) {
+    final result = CheckIn.log(
+      runId: runId,
+      calendarDay: days[i],
+      startDate: days.first,
+      valueRequired: false,
+      existing: logs,
+      now: () => DateTime.utc(2026, 3, 4),
+      newId: () => '$prefix-$runId-$i',
+    );
+    expect(result, isA<CheckInLogged>());
+    logs.add((result as CheckInLogged).checkIn);
+  }
+  return logs;
 }

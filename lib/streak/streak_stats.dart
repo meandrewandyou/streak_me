@@ -1,3 +1,5 @@
+import 'run.dart';
+
 /// An in-memory run used to derive My Streaks counts.
 sealed class StreakRun {
   const StreakRun({required this.definitionId, required this.startDate});
@@ -13,11 +15,16 @@ final class ActiveStreakRun extends StreakRun {
   const ActiveStreakRun({
     required super.definitionId,
     required super.startDate,
+    this.outcome,
+    this.today,
   });
-}
 
-/// How an ended run finished.
-enum RunOutcome { succeeded, failed, endedOpen }
+  /// Set when the goal was met and the run was kept active.
+  final RunOutcome? outcome;
+
+  /// Local calendar day through which a kept-active success is counted.
+  final DateTime? today;
+}
 
 /// A run that has ended on [endedDate].
 final class EndedStreakRun extends StreakRun {
@@ -63,9 +70,10 @@ final class StreakStats {
 
 /// Derives the four My Streaks counts for [definitionId].
 ///
-/// Every matching run counts as started. Only ended runs set the longest run,
-/// and that length counts the start date and the ended date. [RunOutcome.endedOpen]
-/// does not count as a failure.
+/// Every matching run counts as started. An ended run sets the longest run
+/// from its start date through its ended date. A run kept active after success
+/// also counts as a success, from its start date through [ActiveStreakRun.today].
+/// [RunOutcome.endedOpen] does not count as a failure.
 StreakStats streakStats(String definitionId, List<StreakRun> runs) {
   var timesStarted = 0;
   var longestRun = 0;
@@ -76,6 +84,11 @@ StreakStats streakStats(String definitionId, List<StreakRun> runs) {
     if (run.definitionId != definitionId) continue;
     timesStarted += 1;
     switch (run) {
+      case ActiveStreakRun(:final outcome, :final startDate, :final today)
+          when outcome == RunOutcome.succeeded && today != null:
+        final length = _inclusiveDays(startDate, today);
+        if (length > longestRun) longestRun = length;
+        timesSucceeded += 1;
       case ActiveStreakRun():
         break;
       case EndedStreakRun(:final outcome, :final startDate, :final endedDate):
