@@ -112,6 +112,7 @@ class _StreakHomeState extends State<_StreakHome>
   String? _saveError;
   Timer? _midnightTimer;
   bool _showingFinish = false;
+  String? _openRunId;
   late final TabController _tabs;
 
   @override
@@ -364,9 +365,30 @@ class _StreakHomeState extends State<_StreakHome>
     return null;
   }
 
+  Run? _openRun() {
+    for (final run in _runs) {
+      if (run.id == _openRunId &&
+          run.status == RunStatus.active &&
+          _definitionFor(run) != null) {
+        return run;
+      }
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final ready = _load == _HomeLoad.ready;
+    return PopScope(
+      canPop: _openRun() == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) setState(() => _openRunId = null);
+      },
+      child: _scaffold(ready),
+    );
+  }
+
+  Widget _scaffold(bool ready) {
     return Scaffold(
       appBar: ready
           ? AppBar(
@@ -421,7 +443,7 @@ class _StreakHomeState extends State<_StreakHome>
                   _newStreakButton(onPressed: _openForm),
                 ],
               ),
-              _activeList(),
+              _activeTab(),
             ],
           ),
         ),
@@ -466,6 +488,12 @@ class _StreakHomeState extends State<_StreakHome>
     );
   }
 
+  Widget _activeTab() {
+    final open = _openRun();
+    if (open == null) return _activeList();
+    return _runDetail(_definitionFor(open)!, open);
+  }
+
   Widget _activeList() {
     final runs = [
       for (final run in _runs)
@@ -479,9 +507,6 @@ class _StreakHomeState extends State<_StreakHome>
       itemBuilder: (context, index) {
         final run = runs[index];
         final definition = _definitionFor(run)!;
-        final logged = _loggedToday(run);
-        final finishedSingle =
-            _awaitsSingleLogToday(definition, _today()) && logged >= 1;
         return Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
           child: Column(
@@ -489,24 +514,67 @@ class _StreakHomeState extends State<_StreakHome>
             children: [
               _nameRow(definition.name, _badgeCount(definition.id, _runs)),
               Text('Started ${_formatEndDate(run.startDate)}'),
-              Text('Logged today $logged'),
+              Text('Logged today ${_loggedToday(run)}'),
+              _checkInButton(definition, run),
               TextButton(
-                key: ValueKey('check-in-${run.id}'),
-                onPressed: finishedSingle
-                    ? null
-                    : () => _openLog(definition, run),
-                style: finishedSingle
-                    ? TextButton.styleFrom(
-                        foregroundColor: StreakColors.ink,
-                        disabledForegroundColor: StreakColors.ink,
-                      )
-                    : null,
-                child: Text(finishedSingle ? '✅👌' : 'Check-in'),
+                key: ValueKey('details-${run.id}'),
+                onPressed: () => setState(() => _openRunId = run.id),
+                child: const Text('Details'),
               ),
             ],
           ),
         );
       },
+    );
+  }
+
+  Widget _runDetail(Definition definition, Run run) {
+    final goal = run.plannedEndDate ?? definition.endDate;
+    final checkIns = checkInsForRun(run.id, _checkIns);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            key: const Key('closeRunDetail'),
+            onPressed: () => setState(() => _openRunId = null),
+            child: const Text('Back'),
+          ),
+        ),
+        _nameRow(definition.name, run.extensionCount),
+        Text(_describeSchedule(definition.schedule)),
+        Text('Kind: ${_kindWord(runKind(run, definition))}'),
+        Text('Started ${_formatEndDate(run.startDate)}'),
+        if (goal != null) Text('Goal ${_formatEndDate(goal)}'),
+        const SizedBox(height: 16),
+        const Text('Check-ins'),
+        if (checkIns.isEmpty)
+          const Text('No check-ins yet.')
+        else
+          for (final checkIn in checkIns)
+            Text(_checkInLine(checkIn, definition.valueName)),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: _checkInButton(definition, run),
+        ),
+      ],
+    );
+  }
+
+  Widget _checkInButton(Definition definition, Run run) {
+    final finishedSingle =
+        _awaitsSingleLogToday(definition, _today()) && _loggedToday(run) >= 1;
+    return TextButton(
+      key: ValueKey('check-in-${run.id}'),
+      onPressed: finishedSingle ? null : () => _openLog(definition, run),
+      style: finishedSingle
+          ? TextButton.styleFrom(
+              foregroundColor: StreakColors.ink,
+              disabledForegroundColor: StreakColors.ink,
+            )
+          : null,
+      child: Text(finishedSingle ? '✅👌' : 'Check-in'),
     );
   }
 
@@ -1796,6 +1864,22 @@ String _describeSchedule(Schedule schedule) {
     WeeklySpecificDaysSchedule(:final days) =>
       'Weekly, ${days.map((day) => '${_weekdayName(day.weekday)} ${_timesPhrase(day.requiredCount)}').join(', ')}',
   };
+}
+
+String _kindWord(RunKind kind) {
+  return switch (kind) {
+    RunKind.open => 'Open',
+    RunKind.finite => 'Finite',
+    RunKind.extendable => 'Extendable',
+  };
+}
+
+String _checkInLine(CheckIn checkIn, String? valueName) {
+  final day = _formatEndDate(checkIn.calendarDay);
+  final value = checkIn.value;
+  if (value == null) return '$day: Done';
+  if (valueName == null) return '$day: $value';
+  return '$day: $value $valueName';
 }
 
 String _timesPhrase(int count) => '$count ${count == 1 ? 'time' : 'times'}';

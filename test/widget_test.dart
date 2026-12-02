@@ -900,6 +900,174 @@ void main() {
     expect(definitions.single.schedule, const DailySchedule(2));
     expect(find.text('Daily, 2 times per day'), findsOneWidget);
   });
+
+  testWidgets('Details shows an open run and Back returns to the list', (
+    tester,
+  ) async {
+    final definitions = [_made(schedule: const DailySchedule(1))];
+
+    await _pumpWithRuns(
+      tester,
+      definitions: definitions,
+      runs: [_startedRun(definitions.single.id, DateTime.utc(2026, 3, 4))],
+      checkIns: [],
+      now: DateTime.utc(2026, 3, 4, 9),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Active'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('details-run-1')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Kind: Open'), findsOneWidget);
+    expect(find.text('Started 2026-03-04'), findsOneWidget);
+    expect(find.textContaining('Goal '), findsNothing);
+    expect(find.text('No check-ins yet.'), findsOneWidget);
+    expect(find.text('Logged today 0'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('closeRunDetail')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Kind: Open'), findsNothing);
+    expect(find.text('Logged today 0'), findsOneWidget);
+  });
+
+  testWidgets('a finite run shows its goal and check-ins newest first', (
+    tester,
+  ) async {
+    final definitions = [
+      _made(
+        schedule: const DailySchedule(1),
+        endDate: DateTime.utc(2026, 3, 10),
+      ),
+    ];
+
+    await _pumpWithRuns(
+      tester,
+      definitions: definitions,
+      runs: [_startedRun(definitions.single.id, DateTime.utc(2026, 3, 2))],
+      checkIns: _loggedDays('run-1', [
+        DateTime.utc(2026, 3, 2),
+        DateTime.utc(2026, 3, 3),
+      ]),
+      now: DateTime.utc(2026, 3, 4, 9),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Active'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('details-run-1')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Kind: Finite'), findsOneWidget);
+    expect(find.text('Goal 2026-03-10'), findsOneWidget);
+    final newer = tester.getTopLeft(find.text('2026-03-03: Done'));
+    final older = tester.getTopLeft(find.text('2026-03-02: Done'));
+    expect(newer.dy, lessThan(older.dy));
+  });
+
+  testWidgets('a kept run shows as extendable', (tester) async {
+    final definitions = [
+      _made(
+        schedule: const DailySchedule(1),
+        endDate: DateTime.utc(2026, 3, 4),
+      ),
+    ];
+
+    await _pumpWithRuns(
+      tester,
+      definitions: definitions,
+      runs: [
+        _keptRun(
+          definitions.single.id,
+          DateTime.utc(2026, 3, 2),
+          DateTime.utc(2026, 3, 4),
+        ),
+      ],
+      checkIns: _loggedDays('run-1', [
+        DateTime.utc(2026, 3, 2),
+        DateTime.utc(2026, 3, 3),
+        DateTime.utc(2026, 3, 4),
+      ]),
+      now: DateTime.utc(2026, 3, 5, 9),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Active'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('details-run-1')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Kind: Extendable'), findsOneWidget);
+    expect(find.text('Goal 2026-03-04'), findsOneWidget);
+  });
+
+  testWidgets('a check-in from the detail shows on the detail', (tester) async {
+    final definitions = [
+      _made(schedule: const DailySchedule(2), valueName: 'pages'),
+    ];
+    final checkIns = <CheckIn>[];
+
+    await _pumpWithRuns(
+      tester,
+      definitions: definitions,
+      runs: [_startedRun(definitions.single.id, DateTime.utc(2026, 3, 4))],
+      checkIns: checkIns,
+      now: DateTime.utc(2026, 3, 4, 9),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Active'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('details-run-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('check-in-run-1')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('checkInValue')), '30');
+    await tester.tap(find.byKey(const Key('saveCheckIn')));
+    await tester.pumpAndSettle();
+
+    expect(checkIns, hasLength(1));
+    expect(find.text('Kind: Open'), findsOneWidget);
+    expect(find.text('2026-03-04: 30 pages'), findsOneWidget);
+    expect(find.text('No check-ins yet.'), findsNothing);
+  });
+
+  testWidgets('a run that ends while open shows the Active list', (
+    tester,
+  ) async {
+    final definition = _made(schedule: const DailySchedule(1));
+    final stored = [_startedRun(definition.id, DateTime.utc(2026, 3, 4))];
+    var clock = DateTime.utc(2026, 3, 4, 18);
+
+    await tester.pumpWidget(
+      StreakApp(
+        loadDefinitions: () async => [definition],
+        saveDefinitions: (_) async {},
+        loadRuns: () async => List<Run>.of(stored),
+        saveRuns: (runs) async {
+          stored
+            ..clear()
+            ..addAll(runs);
+        },
+        loadCheckIns: () async =>
+            _loggedDays('run-1', [DateTime.utc(2026, 3, 4)]),
+        saveCheckIns: _saveNoCheckIns,
+        now: () => clock,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Active'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('details-run-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('Kind: Open'), findsOneWidget);
+
+    clock = DateTime.utc(2026, 3, 6, 9);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(stored.single.status, RunStatus.ended);
+    expect(find.text('Kind: Open'), findsNothing);
+    expect(find.text('No active streaks.'), findsOneWidget);
+  });
 }
 
 Future<void> _pumpWithRuns(
@@ -923,8 +1091,12 @@ Future<void> _pumpWithRuns(
           ..clear()
           ..addAll(saved);
       },
-      loadCheckIns: () async => checkIns,
-      saveCheckIns: _saveNoCheckIns,
+      loadCheckIns: () async => List<CheckIn>.of(checkIns),
+      saveCheckIns: (saved) async {
+        checkIns
+          ..clear()
+          ..addAll(saved);
+      },
       now: () => now,
     ),
   );

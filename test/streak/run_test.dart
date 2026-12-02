@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:streak_me/streak/definition.dart';
 import 'package:streak_me/streak/run.dart';
 
 void main() {
@@ -302,6 +303,54 @@ void main() {
       }
     });
   });
+
+  group('runKind', () {
+    test('is open with no planned date and no definition end date', () {
+      final run = Run.fromJson(_json());
+
+      expect(runKind(run, _definition()), RunKind.open);
+    });
+
+    test('is finite from the definition end date before resolution', () {
+      final run = Run.fromJson(_json());
+
+      expect(runKind(run, _definition(endDate: _goal)), RunKind.finite);
+    });
+
+    test('stays finite from the planned date alone', () {
+      final run = Run.fromJson(_json(plannedEndDate: '2026-12-31'));
+
+      expect(runKind(run, _definition()), RunKind.finite);
+    });
+
+    test('is extendable once the run is kept active', () {
+      final run = Run.fromJson(
+        _json(plannedEndDate: '2026-12-31', outcome: 'succeeded'),
+      );
+
+      expect(runKind(run, _definition(endDate: _goal)), RunKind.extendable);
+    });
+
+    test('an open run is not extendable without that outcome', () {
+      final ended = Run.fromJson(_ended());
+
+      expect(runKind(ended, _definition()), RunKind.open);
+    });
+  });
+}
+
+final _goal = DateTime.utc(2026, 12, 31);
+
+Definition _definition({DateTime? endDate}) {
+  final result = Definition.create(
+    name: 'Read',
+    schedule: const DailySchedule(1),
+    endDate: endDate,
+    now: () => DateTime.utc(2026, 11, 24),
+    newId: () => 'read',
+  );
+  expect(result, isA<DefinitionCreated>());
+  return (result as DefinitionCreated).definition;
 }
 
 Run _started(RunStartResult result) {

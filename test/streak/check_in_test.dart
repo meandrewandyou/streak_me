@@ -330,6 +330,49 @@ void main() {
       }
     });
   });
+
+  group('checkInsForRun', () {
+    test('keeps only that run, newest day and latest index first', () {
+      final checkIns = [
+        _stored('a', day: '2026-11-28', index: 0),
+        _stored('b', day: '2026-11-30', index: 0),
+        _stored('other', day: '2026-12-01', index: 0, runId: 'walk'),
+        _stored('c', day: '2026-11-30', index: 1),
+        _stored('d', day: '2026-11-29', index: 0),
+      ];
+      final before = List<CheckIn>.of(checkIns);
+
+      final ordered = checkInsForRun('read', checkIns);
+
+      expect([for (final checkIn in ordered) checkIn.id], ['c', 'b', 'd', 'a']);
+      expect(checkIns, before);
+    });
+
+    test('returns an empty list when the run has no check-ins', () {
+      expect(checkInsForRun('read', const []), isEmpty);
+      expect(
+        checkInsForRun('read', [
+          _stored('a', day: '2026-11-28', index: 0, runId: 'walk'),
+        ]),
+        isEmpty,
+      );
+    });
+  });
+}
+
+CheckIn _stored(
+  String id, {
+  required String day,
+  required int index,
+  String runId = 'read',
+}) {
+  return CheckIn.fromJson(
+    _document()
+      ..['id'] = id
+      ..['runId'] = runId
+      ..['calendarDay'] = day
+      ..['indexWithinDay'] = index,
+  );
 }
 
 CheckIn _logged(CheckInLogResult result) {

@@ -1,5 +1,7 @@
 import 'dart:math';
 
+import 'definition.dart';
+
 /// Outcome stored on a run.
 ///
 /// Absent while the run is still going, except [RunOutcome.succeeded] after
@@ -8,6 +10,19 @@ enum RunOutcome { succeeded, failed, endedOpen }
 
 /// Whether a stored run is still going.
 enum RunStatus { active, ended }
+
+/// How a run is scored. Derived, never stored.
+enum RunKind { open, finite, extendable }
+
+/// The kind of [run], from its stored goal and outcome.
+///
+/// The goal is the run's [Run.plannedEndDate], or [definition]'s end date
+/// before the first resolution copies it onto the run.
+RunKind runKind(Run run, Definition definition) {
+  if (run.outcome == RunOutcome.succeeded) return RunKind.extendable;
+  if ((run.plannedEndDate ?? definition.endDate) == null) return RunKind.open;
+  return RunKind.finite;
+}
 
 /// A saved run of one definition.
 ///

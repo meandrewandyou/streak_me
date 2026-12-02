@@ -135,6 +135,21 @@ final class CheckIn {
   );
 }
 
+/// The check-ins of [runId], newest day first, and the latest index first
+/// within a day. [checkIns] is left unchanged.
+List<CheckIn> checkInsForRun(String runId, List<CheckIn> checkIns) {
+  final matching = [
+    for (final checkIn in checkIns)
+      if (checkIn.runId == runId) checkIn,
+  ];
+  matching.sort((left, right) {
+    final byDay = right.calendarDay.compareTo(left.calendarDay);
+    if (byDay != 0) return byDay;
+    return right.indexWithinDay.compareTo(left.indexWithinDay);
+  });
+  return matching;
+}
+
 sealed class CheckInLogResult {
   const CheckInLogResult();
 }
