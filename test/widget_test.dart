@@ -6,6 +6,7 @@ import 'package:streak_me/main.dart';
 import 'package:streak_me/streak/check_in.dart';
 import 'package:streak_me/streak/definition.dart';
 import 'package:streak_me/streak/run.dart';
+import 'package:streak_me/streak/settings.dart';
 
 void main() {
   testWidgets('the create action waits for an empty file', (tester) async {
@@ -62,6 +63,80 @@ void main() {
     expect(find.text('No streaks yet.'), findsNothing);
     expect(find.text('Edit'), findsNothing);
     expect(_newStreakButton(tester).onPressed, isNull);
+    expect(saves, 0);
+  });
+
+  testWidgets('a corrupt sleep window leaves the streak list readable', (
+    tester,
+  ) async {
+    var saves = 0;
+
+    await tester.pumpWidget(
+      StreakApp(
+        loadDefinitions: () async => [_made(schedule: const DailySchedule(1))],
+        saveDefinitions: (_) async {},
+        loadRuns: _loadNoRuns,
+        saveRuns: _saveNoRuns,
+        loadCheckIns: _loadNoCheckIns,
+        saveCheckIns: _saveNoCheckIns,
+        loadSettings: () async => throw const FormatException('bad window'),
+        saveSettings: (_) async => saves += 1,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('The saved streaks could not be read.'), findsNothing);
+    expect(find.text('Read'), findsOneWidget);
+    expect(saves, 0);
+  });
+
+  testWidgets('a missing sleep window is saved once', (tester) async {
+    Settings? saved;
+
+    await tester.pumpWidget(
+      StreakApp(
+        loadDefinitions: () async => [_made(schedule: const DailySchedule(1))],
+        saveDefinitions: (_) async {},
+        loadRuns: _loadNoRuns,
+        saveRuns: _saveNoRuns,
+        loadCheckIns: _loadNoCheckIns,
+        saveCheckIns: _saveNoCheckIns,
+        loadSettings: () async => null,
+        saveSettings: (settings) async => saved = settings,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Read'), findsOneWidget);
+    final written = saved;
+    expect(written, isNotNull);
+    expect(written!.sleepWindowStart, const NotificationTime(22, 0));
+    expect(written.sleepWindowEnd, const NotificationTime(23, 0));
+    expect(RegExp(r'^[0-9a-f]{32}$').hasMatch(written.id), isTrue);
+  });
+
+  testWidgets('an existing sleep window is not written again', (tester) async {
+    var saves = 0;
+    final existing = Settings.initial(
+      now: () => DateTime.utc(2026, 12, 7),
+      newId: () => 'abc123abc123abc123abc123abc123ab',
+    );
+
+    await tester.pumpWidget(
+      StreakApp(
+        loadDefinitions: () async => [_made(schedule: const DailySchedule(1))],
+        saveDefinitions: (_) async {},
+        loadRuns: _loadNoRuns,
+        saveRuns: _saveNoRuns,
+        loadCheckIns: _loadNoCheckIns,
+        saveCheckIns: _saveNoCheckIns,
+        loadSettings: () async => existing,
+        saveSettings: (_) async => saves += 1,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Read'), findsOneWidget);
     expect(saves, 0);
   });
 
@@ -933,6 +1008,35 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Started 2026-03-04'), findsOneWidget);
+  });
+
+  testWidgets('the start form explains that a notification time is optional', (
+    tester,
+  ) async {
+    final definition = _made(schedule: const DailySchedule(1));
+
+    await tester.pumpWidget(
+      StreakApp(
+        loadDefinitions: () async => [definition],
+        saveDefinitions: (_) async {},
+        loadRuns: _loadNoRuns,
+        saveRuns: _saveNoRuns,
+        loadCheckIns: _loadNoCheckIns,
+        saveCheckIns: _saveNoCheckIns,
+        now: () => DateTime(2026, 3, 4, 9),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Start'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('notificationTime')), findsOneWidget);
+    expect(
+      find.text(
+        "Optional. This works only if you let this app send notifications. Still a good idea, so you don't miss a check-in by accident.",
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('a chosen start date is stored on the new run', (tester) async {

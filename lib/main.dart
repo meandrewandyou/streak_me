@@ -9,15 +9,21 @@ import 'package:streak_me/streak/check_in.dart';
 import 'package:streak_me/streak/check_in_store.dart';
 import 'package:streak_me/streak/definition.dart';
 import 'package:streak_me/streak/definition_store.dart';
+import 'package:streak_me/streak/local_notifications.dart';
+import 'package:streak_me/streak/notification_answer.dart';
+import 'package:streak_me/streak/notification_plan.dart';
 import 'package:streak_me/streak/resolve_day.dart';
 import 'package:streak_me/streak/run.dart';
 import 'package:streak_me/streak/run_store.dart';
+import 'package:streak_me/streak/settings.dart';
+import 'package:streak_me/streak/settings_store.dart';
 import 'package:streak_me/streak/streak_stats.dart';
 import 'package:streak_me/theme.dart';
 
 const _definitionsFileName = 'streak_definitions.json';
 const _runsFileName = 'streak_runs.json';
 const _checkInsFileName = 'streak_check_ins.json';
+const _settingsFileName = 'streak_settings.json';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -30,6 +36,22 @@ Future<void> main() async {
   final checkIns = CheckInStore(
     File('${directory.path}$separator$_checkInsFileName'),
   );
+  final settings = SettingsStore(
+    File('${directory.path}$separator$_settingsFileName'),
+  );
+  final notifications = LocalStreakNotifications();
+  try {
+    await notifications.initialize();
+  } catch (error, stackTrace) {
+    FlutterError.reportError(
+      FlutterErrorDetails(
+        exception: error,
+        stack: stackTrace,
+        library: 'streak notifications',
+        context: ErrorDescription('while preparing notifications'),
+      ),
+    );
+  }
   try {
     await _addChartSample(definitions, runs, checkIns);
   } on FormatException {
@@ -43,6 +65,9 @@ Future<void> main() async {
       saveRuns: runs.save,
       loadCheckIns: checkIns.load,
       saveCheckIns: checkIns.save,
+      loadSettings: settings.load,
+      saveSettings: settings.save,
+      notifications: notifications,
     ),
   );
 }
@@ -122,6 +147,9 @@ class StreakApp extends StatelessWidget {
     required this.saveRuns,
     required this.loadCheckIns,
     required this.saveCheckIns,
+    this.loadSettings,
+    this.saveSettings,
+    this.notifications,
     this.now,
   });
 
@@ -131,6 +159,9 @@ class StreakApp extends StatelessWidget {
   final Future<void> Function(List<Run> runs) saveRuns;
   final Future<List<CheckIn>> Function() loadCheckIns;
   final Future<void> Function(List<CheckIn> checkIns) saveCheckIns;
+  final Future<Settings?> Function()? loadSettings;
+  final Future<void> Function(Settings settings)? saveSettings;
+  final LocalStreakNotifications? notifications;
   final DateTime Function()? now;
 
   @override
@@ -145,6 +176,9 @@ class StreakApp extends StatelessWidget {
         saveRuns: saveRuns,
         loadCheckIns: loadCheckIns,
         saveCheckIns: saveCheckIns,
+        loadSettings: loadSettings,
+        saveSettings: saveSettings,
+        notifications: notifications,
         now: now,
       ),
     );
@@ -161,6 +195,9 @@ class _StreakHome extends StatefulWidget {
     required this.saveRuns,
     required this.loadCheckIns,
     required this.saveCheckIns,
+    this.loadSettings,
+    this.saveSettings,
+    this.notifications,
     this.now,
   });
 
@@ -170,6 +207,9 @@ class _StreakHome extends StatefulWidget {
   final Future<void> Function(List<Run> runs) saveRuns;
   final Future<List<CheckIn>> Function() loadCheckIns;
   final Future<void> Function(List<CheckIn> checkIns) saveCheckIns;
+  final Future<Settings?> Function()? loadSettings;
+  final Future<void> Function(Settings settings)? saveSettings;
+  final LocalStreakNotifications? notifications;
   final DateTime Function()? now;
 
   @override
@@ -187,6 +227,9 @@ class _StreakHomeState extends State<_StreakHome>
   bool _showingFinish = false;
   String? _openRunId;
   String? _openFinishedRunId;
+  Settings? _settings;
+  ({String? actionId, String? payload})? _pendingTap;
+  var _handledLaunch = false;
   late final TabController _tabs;
 
   @override
@@ -194,6 +237,7 @@ class _StreakHomeState extends State<_StreakHome>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _tabs = TabController(length: 3, vsync: this);
+    widget.notifications?.listen(_onNotification);
     _reload();
   }
 
@@ -215,11 +259,41 @@ class _StreakHomeState extends State<_StreakHome>
 
   DateTime _today() => _localCalendarDay(_now());
 
+  Future<void> _ensureSleepWindow() async {
+    final load = widget.loadSettings;
+    final save = widget.saveSettings;
+    if (load == null || save == null) return;
+    try {
+      final stored = await load();
+      if (stored != null) {
+        _settings = stored;
+        return;
+      }
+      final created = Settings.initial(now: _now);
+      await save(created);
+      _settings = created;
+    } on FormatException {
+      _settings = null;
+      return;
+    } catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'streak home',
+          context: ErrorDescription('while reading the sleep window'),
+        ),
+      );
+    }
+  }
+
   Future<void> _reload() async {
     try {
       final definitions = await widget.loadDefinitions();
       final runs = await widget.loadRuns();
       final checkIns = await widget.loadCheckIns();
+      if (!mounted) return;
+      await _ensureSleepWindow();
       if (!mounted) return;
       await _applyResolution(definitions, runs, checkIns);
     } on FormatException {
@@ -379,6 +453,7 @@ class _StreakHomeState extends State<_StreakHome>
           ),
         );
         _scheduleMidnight();
+        await _deliverNotifications();
         return;
       }
       runs = resolved;
@@ -393,6 +468,115 @@ class _StreakHomeState extends State<_StreakHome>
     });
     _scheduleMidnight();
     _scheduleFinish();
+    await _deliverNotifications();
+  }
+
+  void _onNotification(String? actionId, String? payload) {
+    _pendingTap = (actionId: actionId, payload: payload);
+    if (_load != _HomeLoad.ready) return;
+    final pending = _pendingTap;
+    _pendingTap = null;
+    if (pending == null) return;
+    _applyAnswer(pending.actionId, pending.payload);
+  }
+
+  Future<void> _deliverNotifications() async {
+    await _syncNotifications();
+    if (!mounted || _load != _HomeLoad.ready) return;
+    if (!_handledLaunch) {
+      _handledLaunch = true;
+      try {
+        final launch = await widget.notifications?.launchResponse();
+        if (launch != null) {
+          _pendingTap ??= (actionId: launch.actionId, payload: launch.payload);
+        }
+      } catch (error, stackTrace) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: error,
+            stack: stackTrace,
+            library: 'streak notifications',
+            context: ErrorDescription('while reading the opening notification'),
+          ),
+        );
+      }
+    }
+    final pending = _pendingTap;
+    if (pending == null || !mounted) return;
+    _pendingTap = null;
+    await _applyAnswer(pending.actionId, pending.payload);
+  }
+
+  Future<void> _syncNotifications() async {
+    final notifications = widget.notifications;
+    if (notifications == null) return;
+    final stored = _settings;
+    final window = stored == null
+        ? const SleepWindow(
+            start: NotificationTime(22, 0),
+            end: NotificationTime(23, 0),
+          )
+        : SleepWindow(
+            start: stored.sleepWindowStart,
+            end: stored.sleepWindowEnd,
+          );
+    var plan = planNotifications(
+      definitions: _definitions,
+      runs: _runs,
+      checkIns: _checkIns,
+      sleepWindow: window,
+      now: _now(),
+      weekStartsOn: Weekday.monday,
+    );
+    if (stored == null) {
+      plan = NotificationPlan(
+        questions: plan.questions,
+        sleepReminders: const [],
+      );
+    }
+    await notifications.sync(
+      plan: plan,
+      definitions: _definitions,
+      runs: _runs,
+    );
+  }
+
+  Future<void> _applyAnswer(String? actionId, String? payload) async {
+    final result = answerNotification(
+      actionId: actionId,
+      payload: payload,
+      definitions: _definitions,
+      runs: _runs,
+      now: _now(),
+    );
+    switch (result) {
+      case AnswerIgnored():
+        return;
+      case AnswerOpenStreak(:final runId):
+        if (!mounted) return;
+        setState(() {
+          _tabs.index = 1;
+          _openRunId = runId;
+        });
+      case AnswerOpenLog(:final runId):
+        Run? run;
+        for (final candidate in _runs) {
+          if (candidate.id == runId) {
+            run = candidate;
+            break;
+          }
+        }
+        if (run == null) return;
+        final definition = _definitionIn(_definitions, run);
+        if (definition == null || !mounted) return;
+        await _openLog(definition, run);
+      case AnswerOpenActive():
+        if (!mounted) return;
+        setState(() {
+          _tabs.index = 1;
+          _openRunId = null;
+        });
+    }
   }
 
   void _scheduleMidnight() {
@@ -1883,7 +2067,8 @@ class _StartRunFormState extends State<_StartRunForm> {
             onTap: _pickNotificationTime,
             decoration: InputDecoration(
               labelText: 'Notification time',
-              helperText: 'Need a reminder?',
+              helperText: "Optional. This works only if you let this app send notifications. Still a good idea, so you don't miss a check-in by accident.",
+              helperMaxLines: 4,
               suffixIcon: IconButton(
                 tooltip: 'Choose notification time',
                 onPressed: _pickNotificationTime,

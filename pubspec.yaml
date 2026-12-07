@@ -37,6 +37,9 @@ dependencies:
   cupertino_icons: ^1.0.8
   path_provider: ^2.1.6
   fl_chart: ^1.3.2
+  flutter_local_notifications: ^23.0.4
+  timezone: ^0.11.2
+  flutter_timezone: ^5.1.1
 
 dev_dependencies:
   flutter_test:
