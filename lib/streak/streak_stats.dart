@@ -86,13 +86,13 @@ StreakStats streakStats(String definitionId, List<StreakRun> runs) {
     switch (run) {
       case ActiveStreakRun(:final outcome, :final startDate, :final today)
           when outcome == RunOutcome.succeeded && today != null:
-        final length = _inclusiveDays(startDate, today);
+        final length = inclusiveDayCount(startDate, today);
         if (length > longestRun) longestRun = length;
         timesSucceeded += 1;
       case ActiveStreakRun():
         break;
       case EndedStreakRun(:final outcome, :final startDate, :final endedDate):
-        final length = _inclusiveDays(startDate, endedDate);
+        final length = inclusiveDayCount(startDate, endedDate);
         if (length > longestRun) longestRun = length;
         switch (outcome) {
           case RunOutcome.succeeded:
@@ -113,8 +113,15 @@ StreakStats streakStats(String definitionId, List<StreakRun> runs) {
   );
 }
 
-int _inclusiveDays(DateTime start, DateTime end) {
+/// Inclusive calendar days from [start] through [end].
+///
+/// This is the length [streakStats] uses for an ended run and for a success
+/// that is still active.
+int inclusiveDayCount(DateTime start, DateTime end) {
   final startDay = DateTime.utc(start.year, start.month, start.day);
   final endDay = DateTime.utc(end.year, end.month, end.day);
   return endDay.difference(startDay).inDays + 1;
 }
+
+/// `1 day` when [days] is 1, otherwise `<days> days`.
+String dayLengthPhrase(int days) => days == 1 ? '1 day' : '$days days';

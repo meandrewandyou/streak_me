@@ -110,6 +110,13 @@ void main() {
     expect(stats.longestRun, 4);
   });
 
+  test('the shared day count names one day and several days', () {
+    expect(inclusiveDayCount(_day(2026, 1, 1), _day(2026, 1, 1)), 1);
+    expect(inclusiveDayCount(_day(2026, 1, 1), _day(2026, 1, 2)), 2);
+    expect(dayLengthPhrase(1), '1 day');
+    expect(dayLengthPhrase(2), '2 days');
+  });
+
   test('a run for another definition is ignored', () {
     final stats = streakStats(definitionId, [
       _ended(RunOutcome.failed, 2026, 1, 1, 2026, 1, 9, id: 'other'),

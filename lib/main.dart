@@ -113,13 +113,14 @@ class _StreakHomeState extends State<_StreakHome>
   Timer? _midnightTimer;
   bool _showingFinish = false;
   String? _openRunId;
+  String? _openFinishedRunId;
   late final TabController _tabs;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _tabs = TabController(length: 2, vsync: this);
+    _tabs = TabController(length: 3, vsync: this);
     _reload();
   }
 
@@ -396,6 +397,18 @@ class _StreakHomeState extends State<_StreakHome>
     return null;
   }
 
+  Run? _openFinishedRun() {
+    final id = _openFinishedRunId;
+    if (id == null) return null;
+    for (final run in _runs) {
+      if (run.id != id || run.status != RunStatus.ended) continue;
+      final definition = _definitionFor(run);
+      if (definition == null || definition.deletedAt != null) return null;
+      return run;
+    }
+    return null;
+  }
+
   Run? _openRun() {
     for (final run in _runs) {
       if (run.id == _openRunId &&
@@ -411,9 +424,16 @@ class _StreakHomeState extends State<_StreakHome>
   Widget build(BuildContext context) {
     final ready = _load == _HomeLoad.ready;
     return PopScope(
-      canPop: _openRun() == null,
+      canPop: _openRun() == null && _openFinishedRun() == null,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) setState(() => _openRunId = null);
+        if (didPop) return;
+        setState(() {
+          if (_openRun() != null) {
+            _openRunId = null;
+          } else {
+            _openFinishedRunId = null;
+          }
+        });
       },
       child: _scaffold(ready),
     );
@@ -433,6 +453,7 @@ class _StreakHomeState extends State<_StreakHome>
                 tabs: const [
                   Tab(text: 'My Streaks'),
                   Tab(text: 'Active'),
+                  Tab(text: 'Finished'),
                 ],
               ),
             )
@@ -475,6 +496,7 @@ class _StreakHomeState extends State<_StreakHome>
                 ],
               ),
               _activeTab(),
+              _finishedTab(),
             ],
           ),
         ),
@@ -636,6 +658,126 @@ class _StreakHomeState extends State<_StreakHome>
             )
           : null,
       child: Text(finishedSingle ? '✅👌' : 'Check-in'),
+    );
+  }
+
+  Widget _finishedTab() {
+    final open = _openFinishedRun();
+    if (open == null) return _finishedList();
+    return _finishedDetail(_definitionFor(open)!, open);
+  }
+
+  Widget _finishedList() {
+    final eligible = <Run>[];
+    for (final run in _runs) {
+      if (run.status != RunStatus.ended) continue;
+      final definition = _definitionFor(run);
+      if (definition == null || definition.deletedAt != null) continue;
+      eligible.add(run);
+    }
+    final indexed = eligible.indexed.toList()
+      ..sort((a, b) {
+        final endedAt = b.$2.endedAt!.compareTo(a.$2.endedAt!);
+        return endedAt != 0 ? endedAt : a.$1.compareTo(b.$1);
+      });
+    final runs = [for (final (_, run) in indexed) run];
+    if (runs.isEmpty) {
+      return const Center(child: Text('No finished streaks.'));
+    }
+    return ListView.builder(
+      itemCount: runs.length,
+      itemBuilder: (context, index) {
+        final run = runs[index];
+        final definition = _definitionFor(run)!;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _nameRow(definition.name, _finishedCopies(run)),
+              _finishedOutcome(run),
+              Text('Started ${_formatEndDate(run.startDate)}'),
+              Text('Ended ${_formatEndDate(run.endedOn!)}'),
+              TextButton(
+                key: ValueKey('finished-details-${run.id}'),
+                onPressed: () => setState(() => _openFinishedRunId = run.id),
+                child: const Text('Details'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _finishedDetail(Definition definition, Run run) {
+    final goal = run.plannedEndDate ?? definition.endDate;
+    final endedOn = run.endedOn;
+    final checkIns = checkInsForRun(run.id, _checkIns);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            key: const Key('closeFinishedDetail'),
+            onPressed: () => setState(() => _openFinishedRunId = null),
+            child: const Text('Back'),
+          ),
+        ),
+        _nameRow(definition.name, _finishedCopies(run)),
+        _finishedOutcome(run),
+        Text(_describeSchedule(definition.schedule)),
+        Text('Kind: ${_kindWord(runKind(run, definition))}'),
+        Text('Started ${_formatEndDate(run.startDate)}'),
+        if (goal != null) Text('Goal ${_formatEndDate(goal)}'),
+        if (endedOn != null) Text('Ended ${_formatEndDate(endedOn)}'),
+        const SizedBox(height: 16),
+        const Text('Check-ins'),
+        if (checkIns.isEmpty)
+          const Text('No check-ins yet.')
+        else
+          for (final checkIn in checkIns)
+            Text(_checkInLine(checkIn, definition.valueName)),
+      ],
+    );
+  }
+
+  int _finishedCopies(Run run) {
+    if (run.outcome == RunOutcome.succeeded && run.extensionCount >= 1) {
+      return run.extensionCount;
+    }
+    return 0;
+  }
+
+  Widget _finishedOutcome(Run run) {
+    final outcome = run.outcome;
+    if (outcome == RunOutcome.succeeded) {
+      return _outcomeChip('Success', StreakColors.paleGreen);
+    }
+    if (outcome == RunOutcome.failed) {
+      return _outcomeChip('Failure', StreakColors.paleOrange);
+    }
+    final endedOn = run.endedOn;
+    if (outcome != RunOutcome.endedOpen || endedOn == null) {
+      return const SizedBox.shrink();
+    }
+    return Text(dayLengthPhrase(inclusiveDayCount(run.startDate, endedOn)));
+  }
+
+  Widget _outcomeChip(String label, Color color) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: const BorderRadius.all(Radius.circular(12)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+          child: Text(label),
+        ),
+      ),
     );
   }
 
