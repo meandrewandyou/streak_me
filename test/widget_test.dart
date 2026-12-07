@@ -6,6 +6,7 @@ import 'package:flutter_local_notifications_platform_interface/flutter_local_not
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:streak_me/main.dart';
+import 'package:streak_me/theme.dart';
 import 'package:streak_me/streak/local_notifications.dart';
 import 'package:streak_me/streak/check_in.dart';
 import 'package:streak_me/streak/definition.dart';
@@ -122,6 +123,7 @@ void main() {
     expect(find.text('When do you go to sleep?'), findsOneWidget);
     expect(saved, isNull);
 
+    await tester.ensureVisible(find.text('Save'));
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
 
@@ -315,10 +317,12 @@ void main() {
     await tester.tap(find.byKey(const Key('saveStreak')));
     await tester.pump();
 
-    expect(find.text('Enter a name.'), findsOneWidget);
+    expect(find.text('Enter a name.', skipOffstage: false), findsOneWidget);
     expect(
       tester
-          .widget<TextField>(find.byKey(const Key('streakName')))
+          .widget<TextField>(
+            find.byKey(const Key('streakName'), skipOffstage: false),
+          )
           .decoration
           ?.errorText,
       'Enter a name.',
@@ -326,13 +330,18 @@ void main() {
     expect(find.text('Save'), findsOneWidget);
     expect(stored, isEmpty);
 
-    await tester.enterText(find.byKey(const Key('streakName')), 'Read');
+    await tester.enterText(
+      find.byKey(const Key('streakName'), skipOffstage: false),
+      'Read',
+    );
     await tester.pump();
 
-    expect(find.text('Enter a name.'), findsNothing);
+    expect(find.text('Enter a name.', skipOffstage: false), findsNothing);
     expect(
       tester
-          .widget<TextField>(find.byKey(const Key('streakName')))
+          .widget<TextField>(
+            find.byKey(const Key('streakName'), skipOffstage: false),
+          )
           .decoration
           ?.errorText,
       isNull,
@@ -1865,7 +1874,7 @@ Future<void> _saveNoCheckIns(List<CheckIn> checkIns) async {}
 
 Finder _dialogText(String text) {
   return find.descendant(
-    of: find.byType(AlertDialog),
+    of: find.byType(GlassAlert),
     matching: find.text(text),
   );
 }

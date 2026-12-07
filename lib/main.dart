@@ -139,7 +139,7 @@ Future<void> _addChartSample(
   await checkIns.save([...(await checkIns.load()), ...logged]);
 }
 
-class StreakApp extends StatelessWidget {
+class StreakApp extends StatefulWidget {
   const StreakApp({
     super.key,
     required this.loadDefinitions,
@@ -166,21 +166,34 @@ class StreakApp extends StatelessWidget {
   final DateTime Function()? now;
 
   @override
+  State<StreakApp> createState() => _StreakAppState();
+}
+
+class _StreakAppState extends State<StreakApp> {
+  ThemePreference _theme = ThemePreference.light;
+
+  void _showTheme(ThemePreference theme) {
+    if (_theme == theme) return;
+    setState(() => _theme = theme);
+  }
+
+  @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Streakme',
-      theme: streakTheme(),
+      theme: streakTheme(_theme),
       home: _StreakHome(
-        loadDefinitions: loadDefinitions,
-        saveDefinitions: saveDefinitions,
-        loadRuns: loadRuns,
-        saveRuns: saveRuns,
-        loadCheckIns: loadCheckIns,
-        saveCheckIns: saveCheckIns,
-        loadSettings: loadSettings,
-        saveSettings: saveSettings,
-        notifications: notifications,
-        now: now,
+        loadDefinitions: widget.loadDefinitions,
+        saveDefinitions: widget.saveDefinitions,
+        loadRuns: widget.loadRuns,
+        saveRuns: widget.saveRuns,
+        loadCheckIns: widget.loadCheckIns,
+        saveCheckIns: widget.saveCheckIns,
+        loadSettings: widget.loadSettings,
+        saveSettings: widget.saveSettings,
+        notifications: widget.notifications,
+        now: widget.now,
+        onTheme: _showTheme,
       ),
     );
   }
@@ -200,6 +213,7 @@ class _StreakHome extends StatefulWidget {
     this.saveSettings,
     this.notifications,
     this.now,
+    required this.onTheme,
   });
 
   final Future<List<Definition>> Function() loadDefinitions;
@@ -212,6 +226,7 @@ class _StreakHome extends StatefulWidget {
   final Future<void> Function(Settings settings)? saveSettings;
   final LocalStreakNotifications? notifications;
   final DateTime Function()? now;
+  final ValueChanged<ThemePreference> onTheme;
 
   @override
   State<_StreakHome> createState() => _StreakHomeState();
@@ -276,6 +291,7 @@ class _StreakHomeState extends State<_StreakHome>
         _settings = stored;
         _settingsMissing = false;
         _settingsUnreadable = false;
+        widget.onTheme(stored.theme);
         return;
       }
       _settings = null;
@@ -364,6 +380,32 @@ class _StreakHomeState extends State<_StreakHome>
     setState(() => _settings = next);
   }
 
+  Future<void> _saveTheme(ThemePreference theme) async {
+    final stored = _settings;
+    final save = widget.saveSettings;
+    if (stored == null || save == null || stored.theme == theme) return;
+    final next = stored.withTheme(updatedAt: _now(), theme: theme);
+    try {
+      await save(next);
+    } catch (error, stackTrace) {
+      if (mounted && _saveError == null) {
+        setState(() => _saveError = 'Preferences could not be saved.');
+      }
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'streak home',
+          context: ErrorDescription('while saving the theme'),
+        ),
+      );
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _settings = next);
+    widget.onTheme(next.theme);
+  }
+
   Future<void> _openPreferences({required bool firstRun}) async {
     if (!firstRun) {
       if (_preferencesOpen || !mounted) return;
@@ -373,7 +415,7 @@ class _StreakHomeState extends State<_StreakHome>
       if (_settingsUnreadable) {
         await showDialog<void>(
           context: context,
-          builder: (context) => AlertDialog(
+          builder: (context) => GlassAlert(
             content: const Text('Preferences could not be read.'),
             actions: [
               TextButton(
@@ -407,6 +449,7 @@ class _StreakHomeState extends State<_StreakHome>
         _settingsMissing = false;
         _settingsUnreadable = false;
       });
+      widget.onTheme(saved.theme);
       await _syncNotifications();
     } finally {
       _preferencesOpen = false;
@@ -844,6 +887,21 @@ class _StreakHomeState extends State<_StreakHome>
                   ),
                   const Spacer(),
                   IconButton(
+                    tooltip: 'Dark theme',
+                    onPressed: _settings == null || widget.saveSettings == null
+                        ? null
+                        : () => _saveTheme(
+                            _settings!.theme == ThemePreference.dark
+                                ? ThemePreference.light
+                                : ThemePreference.dark,
+                          ),
+                    icon: Icon(
+                      _settings?.theme == ThemePreference.dark
+                          ? Icons.nightlight
+                          : Icons.light_mode,
+                    ),
+                  ),
+                  IconButton(
                     tooltip: 'Preferences',
                     onPressed: widget.loadSettings == null
                         ? null
@@ -854,9 +912,10 @@ class _StreakHomeState extends State<_StreakHome>
               ),
               bottom: TabBar(
                 controller: _tabs,
-                labelColor: StreakColors.ink,
-                unselectedLabelColor: StreakColors.ink.withValues(alpha: 0.38),
-                indicatorColor: StreakColors.ink,
+                labelColor: Theme.of(context).colorScheme.onSurface,
+                unselectedLabelColor: Theme.of(context).colorScheme.onSurface
+                    .withValues(alpha: 0.38),
+                indicatorColor: Theme.of(context).colorScheme.onSurface,
                 tabs: const [
                   Tab(text: 'My Streaks'),
                   Tab(text: 'Active'),
@@ -1080,8 +1139,8 @@ class _StreakHomeState extends State<_StreakHome>
       onPressed: finishedSingle ? null : () => _openLog(definition, run),
       style: finishedSingle
           ? TextButton.styleFrom(
-              foregroundColor: StreakColors.ink,
-              disabledForegroundColor: StreakColors.ink,
+              foregroundColor: Theme.of(context).colorScheme.onSurface,
+              disabledForegroundColor: Theme.of(context).colorScheme.onSurface,
             )
           : null,
       child: Text(finishedSingle ? '✅👌' : 'Check-in'),
@@ -1221,8 +1280,9 @@ class _StreakHomeState extends State<_StreakHome>
           key: const Key('newStreak'),
           onPressed: onPressed,
           style: TextButton.styleFrom(
-            foregroundColor: StreakColors.ink,
-            disabledForegroundColor: StreakColors.ink.withValues(alpha: 0.38),
+            foregroundColor: Theme.of(context).colorScheme.onSurface,
+            disabledForegroundColor: Theme.of(context).colorScheme.onSurface
+                .withValues(alpha: 0.38),
             minimumSize: const Size(64, 48),
             shape: const RoundedRectangleBorder(
               borderRadius: BorderRadius.all(Radius.circular(16)),
@@ -2341,7 +2401,7 @@ class _LogCheckInFormState extends State<_LogCheckInForm> {
   Widget build(BuildContext context) {
     final valueName = widget.definition.valueName;
     final beforeStart = _beforeStart;
-    return AlertDialog(
+    return GlassAlert(
       title: const Text('Check-in'),
       content: SingleChildScrollView(
         child: Column(
@@ -2450,7 +2510,7 @@ class _DeleteDialogueState extends State<_DeleteDialogue> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return GlassAlert(
       title: const Text('Delete this streak?'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -2569,7 +2629,7 @@ class _StopDialogueState extends State<_StopDialogue> {
             : 'You already reached your goal, so it finishes as a success.',
     };
     final action = kind == RunKind.extendable ? 'Finish' : 'Stop';
-    return AlertDialog(
+    return GlassAlert(
       title: Text('$action this streak?'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -2682,7 +2742,7 @@ class _FinishDialogueState extends State<_FinishDialogue> {
     final days = length == 1 ? '1 day' : '$length days';
     return PopScope(
       canPop: false,
-      child: AlertDialog(
+      child: GlassAlert(
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -3171,7 +3231,7 @@ class _PreferencesDialogueState extends State<_PreferencesDialogue>
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return GlassAlert(
       title: const Text('Preferences'),
       content: SingleChildScrollView(
         child: Column(
@@ -3333,9 +3393,6 @@ const _xTickBreadth = 28.0;
 const _xNameBreadth = 22.0;
 const _plotHeight = 240.0;
 
-const _axisLabel = TextStyle(color: StreakColors.ink, fontSize: 13);
-const _axisTitle = TextStyle(color: StreakColors.ink, fontSize: 14);
-
 class _TrackedValueChart extends StatelessWidget {
   const _TrackedValueChart({
     required this.valueName,
@@ -3349,6 +3406,9 @@ class _TrackedValueChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final label = Theme.of(context).textTheme.bodyMedium ?? const TextStyle();
+    final type = Theme.of(context).colorScheme.onSurface;
+    final glass = Theme.of(context).colorScheme.surface;
     return SizedBox(
       key: const Key('trackedValueChart'),
       height: _plotHeight + _xTickBreadth + _xNameBreadth,
@@ -3361,7 +3421,15 @@ class _TrackedValueChart extends StatelessWidget {
               fit: StackFit.expand,
               children: [
                 LineChart(
-                  _trackedValueChartData(days, checkIns, valueName, plotWidth),
+                  _trackedValueChartData(
+                    days,
+                    checkIns,
+                    valueName,
+                    plotWidth,
+                    label,
+                    type,
+                    glass,
+                  ),
                   duration: Duration.zero,
                   transformationConfig: const FlTransformationConfig(
                     scaleAxis: FlScaleAxis.horizontal,
@@ -3370,7 +3438,9 @@ class _TrackedValueChart extends StatelessWidget {
                     maxScale: 8,
                   ),
                 ),
-                const IgnorePointer(child: CustomPaint(painter: _AxisArrows())),
+                IgnorePointer(
+                  child: CustomPaint(painter: _AxisArrows(color: type)),
+                ),
               ],
             );
           },
@@ -3382,12 +3452,14 @@ class _TrackedValueChart extends StatelessWidget {
 
 /// An upward arrow for the tracked value and a rightward arrow for the days.
 class _AxisArrows extends CustomPainter {
-  const _AxisArrows();
+  const _AxisArrows({required this.color});
+
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = StreakColors.ink
+      ..color = color
       ..strokeWidth = 1.6
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
@@ -3434,7 +3506,8 @@ class _AxisArrows extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _AxisArrows oldDelegate) => false;
+  bool shouldRepaint(covariant _AxisArrows oldDelegate) =>
+      oldDelegate.color != color;
 }
 
 /// Forwards a one-finger vertical drag to the detail list.
@@ -3511,16 +3584,19 @@ LineChartData _trackedValueChartData(
   List<CheckIn> checkIns,
   String valueName,
   double plotWidth,
+  TextStyle label,
+  Color type,
+  Color glass,
 ) {
   final scale = _chartYScale(days);
   final last = (days.length - 1).toDouble();
-  final labeled = _labeledDayIndexes(days, plotWidth);
+  final labeled = _labeledDayIndexes(days, plotWidth, label);
   return LineChartData(
     minX: -0.45,
     maxX: last + 0.45,
     minY: scale.$1,
     maxY: scale.$2,
-    backgroundColor: StreakColors.paper,
+    backgroundColor: glass,
     gridData: const FlGridData(show: false),
     borderData: FlBorderData(show: false),
     lineTouchData: LineTouchData(
@@ -3531,27 +3607,24 @@ LineChartData _trackedValueChartData(
           TouchedSpotIndicatorData(
             const FlLine(color: Color(0x00000000), strokeWidth: 0),
             FlDotData(
-              getDotPainter: (spot, percent, bar, index) => FlDotCirclePainter(
-                radius: 6,
-                color: StreakColors.ink,
-                strokeWidth: 0,
-              ),
+              getDotPainter: (spot, percent, bar, index) =>
+                  FlDotCirclePainter(radius: 6, color: type, strokeWidth: 0),
             ),
           ),
       ],
       touchTooltipData: LineTouchTooltipData(
         tooltipBorderRadius: const BorderRadius.all(Radius.circular(12)),
-        tooltipBorder: const BorderSide(color: StreakColors.ink),
+        tooltipBorder: BorderSide(color: type),
         tooltipPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         maxContentWidth: 200,
         fitInsideHorizontally: true,
         fitInsideVertically: true,
-        getTooltipColor: (spot) => StreakColors.paper,
+        getTooltipColor: (spot) => glass,
         getTooltipItems: (spots) => [
           for (final spot in spots)
             LineTooltipItem(
               _chartTooltipText(days, checkIns, valueName, spot.x),
-              const TextStyle(color: StreakColors.ink, fontSize: 13),
+              label,
               textAlign: TextAlign.start,
             ),
         ],
@@ -3562,7 +3635,7 @@ LineChartData _trackedValueChartData(
       topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
       rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
       leftTitles: AxisTitles(
-        axisNameWidget: Text('($valueName)', style: _axisTitle),
+        axisNameWidget: Text('($valueName)', style: label),
         axisNameSize: _yNameBreadth,
         sideTitles: SideTitles(
           showTitles: true,
@@ -3570,12 +3643,12 @@ LineChartData _trackedValueChartData(
           interval: scale.$3,
           getTitlesWidget: (value, meta) => Padding(
             padding: const EdgeInsets.only(right: 8),
-            child: Text(_chartAxisNumber(value), style: _axisLabel),
+            child: Text(_chartAxisNumber(value), style: label),
           ),
         ),
       ),
       bottomTitles: AxisTitles(
-        axisNameWidget: _daysAxisName(plotWidth),
+        axisNameWidget: _daysAxisName(plotWidth, label),
         axisNameSize: _xNameBreadth,
         sideTitles: SideTitles(
           showTitles: true,
@@ -3584,7 +3657,7 @@ LineChartData _trackedValueChartData(
           minIncluded: false,
           maxIncluded: false,
           getTitlesWidget: (value, meta) =>
-              _chartDayTitle(days, labeled, value),
+              _chartDayTitle(days, labeled, value, label),
         ),
       ),
     ),
@@ -3595,17 +3668,14 @@ LineChartData _trackedValueChartData(
             if (days[index].total != null)
               FlSpot(index.toDouble(), days[index].total!.toDouble()),
         ],
-        color: StreakColors.ink,
+        color: type,
         barWidth: 2.5,
         isStrokeCapRound: true,
         isStrokeJoinRound: true,
         belowBarData: BarAreaData(show: false),
         dotData: FlDotData(
-          getDotPainter: (spot, percent, bar, index) => FlDotCirclePainter(
-            radius: 4.5,
-            color: StreakColors.ink,
-            strokeWidth: 0,
-          ),
+          getDotPainter: (spot, percent, bar, index) =>
+              FlDotCirclePainter(radius: 4.5, color: type, strokeWidth: 0),
         ),
       ),
     ],
@@ -3690,24 +3760,28 @@ double _niceStep(double span) {
 }
 
 /// Sits in the left margin, under the value axis, so it never covers a date.
-Widget _daysAxisName(double plotWidth) {
+Widget _daysAxisName(double plotWidth, TextStyle label) {
   final width = plotWidth.isFinite
       ? plotWidth + _yNameBreadth + _yTickBreadth
       : null;
   return SizedBox(
     width: width,
     height: _xNameBreadth,
-    child: const Align(
+    child: Align(
       alignment: Alignment.center,
-      child: Text('(Days)', style: _axisTitle),
+      child: Text('(Days)', style: label),
     ),
   );
 }
 
-Set<int> _labeledDayIndexes(List<ChartDay> days, double plotWidth) {
+Set<int> _labeledDayIndexes(
+  List<ChartDay> days,
+  double plotWidth,
+  TextStyle label,
+) {
   final count = days.length;
   if (count <= 1) return {0};
-  final labelWidth = _widestDayLabel(days) + 8;
+  final labelWidth = _widestDayLabel(days, label) + 8;
   final width = plotWidth.isFinite && plotWidth > 0 ? plotWidth : labelWidth;
   final gap = width / (count - 1 + 0.9);
   if (gap >= labelWidth) {
@@ -3728,11 +3802,11 @@ Set<int> _labeledDayIndexes(List<ChartDay> days, double plotWidth) {
   return labeled.toSet();
 }
 
-double _widestDayLabel(List<ChartDay> days) {
+double _widestDayLabel(List<ChartDay> days, TextStyle label) {
   var widest = 0.0;
   for (final day in days) {
     final painter = TextPainter(
-      text: TextSpan(text: _shortDay(day.day), style: _axisLabel),
+      text: TextSpan(text: _shortDay(day.day), style: label),
       textDirection: TextDirection.ltr,
       maxLines: 1,
     )..layout();
@@ -3741,7 +3815,12 @@ double _widestDayLabel(List<ChartDay> days) {
   return widest;
 }
 
-Widget _chartDayTitle(List<ChartDay> days, Set<int> labeled, double value) {
+Widget _chartDayTitle(
+  List<ChartDay> days,
+  Set<int> labeled,
+  double value,
+  TextStyle label,
+) {
   final index = value.round();
   if ((value - index).abs() > 0.05 || !labeled.contains(index)) {
     return const SizedBox.shrink();
@@ -3749,7 +3828,7 @@ Widget _chartDayTitle(List<ChartDay> days, Set<int> labeled, double value) {
   if (index < 0 || index >= days.length) return const SizedBox.shrink();
   return Padding(
     padding: const EdgeInsets.only(top: 6),
-    child: Text(_shortDay(days[index].day), style: _axisLabel),
+    child: Text(_shortDay(days[index].day), style: label),
   );
 }
 

@@ -6,9 +6,10 @@ import 'run.dart';
 /// Whether the system currently allows notifications.
 enum NotificationPermission { granted, denied }
 
+/// Light or dark glass. There is no system value.
+enum ThemePreference { light, dark }
+
 /// The one settings record on the device.
-///
-/// Theme stays unset until a later feature adds it.
 final class Settings {
   Settings._({
     required this.id,
@@ -17,6 +18,7 @@ final class Settings {
     required this.sleepWindowEnd,
     required this.weekStartsOn,
     required this.notificationPermission,
+    required this.theme,
   });
 
   final String id;
@@ -25,6 +27,7 @@ final class Settings {
   final NotificationTime sleepWindowEnd;
   final Weekday weekStartsOn;
   final NotificationPermission? notificationPermission;
+  final ThemePreference theme;
 
   /// The first window: 22:00–23:00, with a new id and [updatedAt].
   ///
@@ -43,6 +46,7 @@ final class Settings {
       sleepWindowEnd: const NotificationTime(23, 0),
       weekStartsOn: Weekday.monday,
       notificationPermission: null,
+      theme: ThemePreference.light,
     );
   }
 
@@ -62,6 +66,7 @@ final class Settings {
       sleepWindowEnd: end,
       weekStartsOn: _readWeekStart(map),
       notificationPermission: _readPermission(map),
+      theme: _readTheme(map),
     );
   }
 
@@ -80,6 +85,23 @@ final class Settings {
       sleepWindowEnd: sleepWindowEnd,
       weekStartsOn: weekStartsOn,
       notificationPermission: notificationPermission,
+      theme: theme,
+    );
+  }
+
+  /// The same record with a new [theme] and [updatedAt].
+  Settings withTheme({
+    required DateTime updatedAt,
+    required ThemePreference theme,
+  }) {
+    return Settings._(
+      id: id,
+      updatedAt: updatedAt.toUtc(),
+      sleepWindowStart: sleepWindowStart,
+      sleepWindowEnd: sleepWindowEnd,
+      weekStartsOn: weekStartsOn,
+      notificationPermission: notificationPermission,
+      theme: theme,
     );
   }
 
@@ -90,6 +112,7 @@ final class Settings {
       'sleepWindowStart': sleepWindowStart.toJson(),
       'sleepWindowEnd': sleepWindowEnd.toJson(),
       'weekStartsOn': weekStartsOn.name,
+      'theme': theme.name,
       if (notificationPermission != null)
         'notificationPermission': notificationPermission!.name,
     };
@@ -103,7 +126,8 @@ final class Settings {
       other.sleepWindowStart == sleepWindowStart &&
       other.sleepWindowEnd == sleepWindowEnd &&
       other.weekStartsOn == weekStartsOn &&
-      other.notificationPermission == notificationPermission;
+      other.notificationPermission == notificationPermission &&
+      other.theme == theme;
 
   @override
   int get hashCode => Object.hash(
@@ -113,6 +137,7 @@ final class Settings {
     sleepWindowEnd,
     weekStartsOn,
     notificationPermission,
+    theme,
   );
 }
 
@@ -161,6 +186,14 @@ Weekday _readWeekStart(Map<String, Object?> map) {
   if (value == 'monday') return Weekday.monday;
   if (value == 'sunday') return Weekday.sunday;
   throw const FormatException('weekStartsOn must be monday or sunday');
+}
+
+ThemePreference _readTheme(Map<String, Object?> map) {
+  if (!map.containsKey('theme')) return ThemePreference.light;
+  final value = map['theme'];
+  if (value == 'light') return ThemePreference.light;
+  if (value == 'dark') return ThemePreference.dark;
+  throw const FormatException('theme must be light or dark');
 }
 
 NotificationPermission? _readPermission(Map<String, Object?> map) {

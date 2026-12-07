@@ -48,12 +48,14 @@ void main() {
     expect(loaded.sleepWindowEnd, const NotificationTime(23, 0));
     expect(loaded.weekStartsOn, Weekday.monday);
     expect(loaded.notificationPermission, isNull);
+    expect(loaded.theme, ThemePreference.light);
     expect(jsonDecode(first), {
       'id': id,
       'updatedAt': '2026-12-07T06:00:00.000Z',
       'sleepWindowStart': '22:00',
       'sleepWindowEnd': '23:00',
       'weekStartsOn': 'monday',
+      'theme': 'light',
     });
     expect(second, first);
   });
@@ -69,6 +71,7 @@ void main() {
     expect(loaded.sleepWindowEnd, const NotificationTime(22, 30));
     expect(loaded.weekStartsOn, Weekday.monday);
     expect(loaded.notificationPermission, isNull);
+    expect(loaded.theme, ThemePreference.dark);
     expect(await file.readAsString(), original);
   });
 
@@ -81,6 +84,7 @@ void main() {
 
     expect(loaded!.weekStartsOn, Weekday.sunday);
     expect(loaded.notificationPermission, NotificationPermission.granted);
+    expect(loaded.theme, ThemePreference.light);
     expect(await file.readAsString(), original);
 
     final decoded = Map<String, Object?>.from(jsonDecode(original) as Map);
@@ -92,6 +96,58 @@ void main() {
     );
   });
 
+  test('a window save from a dark record keeps the theme', () async {
+    const original =
+        '{"id":"abc123abc123abc123abc123abc123ab","updatedAt":"2026-12-07T06:00:00.000Z","sleepWindowStart":"21:00","sleepWindowEnd":"22:30","theme":"dark"}';
+    final existing = Settings.fromJson(jsonDecode(original));
+    final next = existing.withPreferences(
+      updatedAt: DateTime.utc(2026, 12, 7, 7),
+      sleepWindowStart: const NotificationTime(20, 0),
+      sleepWindowEnd: const NotificationTime(21, 0),
+      weekStartsOn: Weekday.monday,
+      notificationPermission: null,
+    );
+
+    await store.save(next);
+    final loaded = await store.load();
+
+    expect(loaded!.theme, ThemePreference.dark);
+    expect(loaded.sleepWindowStart, const NotificationTime(20, 0));
+    expect(loaded.sleepWindowEnd, const NotificationTime(21, 0));
+    expect(jsonDecode(await file.readAsString()), {
+      'id': existing.id,
+      'updatedAt': '2026-12-07T07:00:00.000Z',
+      'sleepWindowStart': '20:00',
+      'sleepWindowEnd': '21:00',
+      'weekStartsOn': 'monday',
+      'theme': 'dark',
+    });
+  });
+
+  test('withTheme changes only the theme and the timestamp', () {
+    final existing = Settings.fromJson({
+      'id': 'abc123abc123abc123abc123abc123ab',
+      'updatedAt': '2026-12-07T06:00:00.000Z',
+      'sleepWindowStart': '21:00',
+      'sleepWindowEnd': '22:30',
+      'weekStartsOn': 'sunday',
+      'theme': 'dark',
+      'notificationPermission': 'granted',
+    });
+    final next = existing.withTheme(
+      updatedAt: DateTime.utc(2026, 12, 7, 8),
+      theme: ThemePreference.light,
+    );
+
+    expect(next.id, existing.id);
+    expect(next.sleepWindowStart, existing.sleepWindowStart);
+    expect(next.sleepWindowEnd, existing.sleepWindowEnd);
+    expect(next.weekStartsOn, Weekday.sunday);
+    expect(next.notificationPermission, NotificationPermission.granted);
+    expect(next.theme, ThemePreference.light);
+    expect(next.updatedAt, DateTime.utc(2026, 12, 7, 8));
+  });
+
   test('an initial id is 32 lowercase hex characters', () {
     final settings = Settings.initial(now: () => DateTime.utc(2026, 12, 7));
 
@@ -100,6 +156,7 @@ void main() {
     expect(settings.sleepWindowEnd, const NotificationTime(23, 0));
     expect(settings.weekStartsOn, Weekday.monday);
     expect(settings.notificationPermission, isNull);
+    expect(settings.theme, ThemePreference.light);
   });
 
   test('rejects a week start or permission outside the allowed names', () {
@@ -115,6 +172,9 @@ void main() {
       {'weekStartsOn': null},
       {'notificationPermission': 'maybe'},
       {'notificationPermission': null},
+      {'theme': 'system'},
+      {'theme': 'maybe'},
+      {'theme': null},
     ]) {
       expect(
         () => Settings.fromJson({...base, ...extra}),
@@ -144,6 +204,7 @@ void main() {
       '{"id":"short"}',
       '{"id":"abc123abc123abc123abc123abc123ab","updatedAt":"2026-12-07T06:00:00.000Z","sleepWindowStart":"22:00","sleepWindowEnd":"22:00"}',
       '{"id":"abc123abc123abc123abc123abc123ab","updatedAt":"2026-12-07T06:00:00.000Z","sleepWindowStart":"22:00","sleepWindowEnd":"23:00","weekStartsOn":"tuesday"}',
+      '{"id":"abc123abc123abc123abc123abc123ab","updatedAt":"2026-12-07T06:00:00.000Z","sleepWindowStart":"22:00","sleepWindowEnd":"23:00","theme":"system"}',
     ];
 
     for (final original in cases) {
