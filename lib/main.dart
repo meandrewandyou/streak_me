@@ -11,6 +11,7 @@ import 'package:streak_me/streak/definition.dart';
 import 'package:streak_me/streak/definition_store.dart';
 import 'package:streak_me/streak/local_notifications.dart';
 import 'package:streak_me/streak/notification_answer.dart';
+import 'package:streak_me/streak/notification_permission.dart';
 import 'package:streak_me/streak/notification_plan.dart';
 import 'package:streak_me/streak/resolve_day.dart';
 import 'package:streak_me/streak/run.dart';
@@ -228,6 +229,9 @@ class _StreakHomeState extends State<_StreakHome>
   String? _openRunId;
   String? _openFinishedRunId;
   Settings? _settings;
+  var _settingsMissing = false;
+  var _settingsUnreadable = false;
+  var _preferencesOpen = false;
   ({String? actionId, String? payload})? _pendingTap;
   var _handledLaunch = false;
   late final TabController _tabs;
@@ -253,11 +257,14 @@ class _StreakHomeState extends State<_StreakHome>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed || _load != _HomeLoad.ready) return;
     _applyResolution(_definitions, _runs, _checkIns);
+    _refreshStoredPermission();
   }
 
   DateTime _now() => (widget.now ?? DateTime.now)();
 
   DateTime _today() => _localCalendarDay(_now());
+
+  Weekday _weekStartsOn() => _settings?.weekStartsOn ?? Weekday.monday;
 
   Future<void> _ensureSleepWindow() async {
     final load = widget.loadSettings;
@@ -267,15 +274,21 @@ class _StreakHomeState extends State<_StreakHome>
       final stored = await load();
       if (stored != null) {
         _settings = stored;
+        _settingsMissing = false;
+        _settingsUnreadable = false;
         return;
       }
-      final created = Settings.initial(now: _now);
-      await save(created);
-      _settings = created;
+      _settings = null;
+      _settingsMissing = true;
+      _settingsUnreadable = false;
     } on FormatException {
       _settings = null;
-      return;
+      _settingsMissing = false;
+      _settingsUnreadable = true;
     } catch (error, stackTrace) {
+      _settings = null;
+      _settingsMissing = false;
+      _settingsUnreadable = true;
       FlutterError.reportError(
         FlutterErrorDetails(
           exception: error,
@@ -284,6 +297,119 @@ class _StreakHomeState extends State<_StreakHome>
           context: ErrorDescription('while reading the sleep window'),
         ),
       );
+    }
+  }
+
+  void _scheduleFirstPreferences() {
+    if (!_settingsMissing || _preferencesOpen || !mounted) return;
+    _preferencesOpen = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        _preferencesOpen = false;
+        return;
+      }
+      _openPreferences(firstRun: true);
+    });
+  }
+
+  Future<void> _refreshStoredPermission() async {
+    final notifications = widget.notifications;
+    final save = widget.saveSettings;
+    final stored = _settings;
+    if (notifications == null || save == null || stored == null) return;
+    bool granted;
+    try {
+      final enabled = await notifications.notificationsGranted();
+      if (!mounted || enabled == null) return;
+      granted = enabled;
+    } catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'streak home',
+          context: ErrorDescription('while reading notification permission'),
+        ),
+      );
+      return;
+    }
+    final permission = granted
+        ? NotificationPermission.granted
+        : NotificationPermission.denied;
+    if (stored.notificationPermission == permission) return;
+    final next = stored.withPreferences(
+      updatedAt: _now(),
+      sleepWindowStart: stored.sleepWindowStart,
+      sleepWindowEnd: stored.sleepWindowEnd,
+      weekStartsOn: stored.weekStartsOn,
+      notificationPermission: permission,
+    );
+    try {
+      await save(next);
+    } catch (error, stackTrace) {
+      if (mounted && _saveError == null) {
+        setState(() => _saveError = 'Preferences could not be saved.');
+      }
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'streak home',
+          context: ErrorDescription('while saving notification permission'),
+        ),
+      );
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _settings = next);
+  }
+
+  Future<void> _openPreferences({required bool firstRun}) async {
+    if (!firstRun) {
+      if (_preferencesOpen || !mounted) return;
+      _preferencesOpen = true;
+    }
+    try {
+      if (_settingsUnreadable) {
+        await showDialog<void>(
+          context: context,
+          builder: (context) => AlertDialog(
+            content: const Text('Preferences could not be read.'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Close'),
+              ),
+            ],
+          ),
+        );
+        return;
+      }
+      final save = widget.saveSettings;
+      if (save == null) return;
+      final saved = await showDialog<Settings>(
+        context: context,
+        barrierDismissible: !firstRun,
+        builder: (context) => PopScope(
+          canPop: !firstRun,
+          child: _PreferencesDialogue(
+            firstRun: firstRun,
+            existing: _settings,
+            now: _now,
+            notifications: widget.notifications,
+            saveSettings: save,
+          ),
+        ),
+      );
+      if (saved == null || !mounted) return;
+      setState(() {
+        _settings = saved;
+        _settingsMissing = false;
+        _settingsUnreadable = false;
+      });
+      await _syncNotifications();
+    } finally {
+      _preferencesOpen = false;
     }
   }
 
@@ -370,6 +496,7 @@ class _StreakHomeState extends State<_StreakHome>
         checkIns: _checkIns,
         saveRuns: widget.saveRuns,
         now: _now,
+        weekStartsOn: _weekStartsOn(),
       ),
     );
     if (stopped == true && mounted) await _reload();
@@ -430,6 +557,7 @@ class _StreakHomeState extends State<_StreakHome>
           definition: _definitionIn(definitions, run),
           checkIns: checkIns,
           now: now,
+          weekStartsOn: _weekStartsOn(),
         ).run,
     ];
     if (!_sameRuns(runs, resolved)) {
@@ -452,7 +580,9 @@ class _StreakHomeState extends State<_StreakHome>
             context: ErrorDescription('while saving a resolved run'),
           ),
         );
+        await _refreshStoredPermission();
         _scheduleMidnight();
+        _scheduleFirstPreferences();
         await _deliverNotifications();
         return;
       }
@@ -466,8 +596,10 @@ class _StreakHomeState extends State<_StreakHome>
       _load = _HomeLoad.ready;
       _saveError = null;
     });
+    await _refreshStoredPermission();
     _scheduleMidnight();
     _scheduleFinish();
+    _scheduleFirstPreferences();
     await _deliverNotifications();
   }
 
@@ -526,7 +658,7 @@ class _StreakHomeState extends State<_StreakHome>
       checkIns: _checkIns,
       sleepWindow: window,
       now: _now(),
-      weekStartsOn: Weekday.monday,
+      weekStartsOn: _weekStartsOn(),
     );
     if (stored == null) {
       plan = NotificationPlan(
@@ -608,6 +740,7 @@ class _StreakHomeState extends State<_StreakHome>
         definition: _definitionIn(_definitions, run),
         checkIns: _checkIns,
         now: now,
+        weekStartsOn: _weekStartsOn(),
       );
       if (!resolution.awaitingChoice) continue;
       waiting = resolution.run;
@@ -628,6 +761,7 @@ class _StreakHomeState extends State<_StreakHome>
         checkIns: _checkIns,
         saveRuns: widget.saveRuns,
         now: _now,
+        weekStartsOn: _weekStartsOn(),
       ),
     );
     _showingFinish = false;
@@ -702,7 +836,23 @@ class _StreakHomeState extends State<_StreakHome>
           ? AppBar(
               centerTitle: false,
               titleSpacing: 0,
-              title: TabBar(
+              title: Row(
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.only(left: 16),
+                    child: Text('Streakme'),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    tooltip: 'Preferences',
+                    onPressed: widget.loadSettings == null
+                        ? null
+                        : () => _openPreferences(firstRun: false),
+                    icon: const Icon(Icons.settings),
+                  ),
+                ],
+              ),
+              bottom: TabBar(
                 controller: _tabs,
                 labelColor: StreakColors.ink,
                 unselectedLabelColor: StreakColors.ink.withValues(alpha: 0.38),
@@ -2345,6 +2495,7 @@ class _StopDialogue extends StatefulWidget {
     required this.checkIns,
     required this.saveRuns,
     required this.now,
+    required this.weekStartsOn,
   });
 
   final Definition definition;
@@ -2353,6 +2504,7 @@ class _StopDialogue extends StatefulWidget {
   final List<CheckIn> checkIns;
   final Future<void> Function(List<Run> runs) saveRuns;
   final DateTime Function() now;
+  final Weekday weekStartsOn;
 
   @override
   State<_StopDialogue> createState() => _StopDialogueState();
@@ -2369,6 +2521,7 @@ class _StopDialogueState extends State<_StopDialogue> {
       definition: widget.definition,
       checkIns: widget.checkIns,
       now: widget.now(),
+      weekStartsOn: widget.weekStartsOn,
     );
     setState(() => _saving = true);
     try {
@@ -2458,6 +2611,7 @@ class _FinishDialogue extends StatefulWidget {
     required this.checkIns,
     required this.saveRuns,
     required this.now,
+    required this.weekStartsOn,
   });
 
   final Definition definition;
@@ -2466,6 +2620,7 @@ class _FinishDialogue extends StatefulWidget {
   final List<CheckIn> checkIns;
   final Future<void> Function(List<Run> runs) saveRuns;
   final DateTime Function() now;
+  final Weekday weekStartsOn;
 
   @override
   State<_FinishDialogue> createState() => _FinishDialogueState();
@@ -2486,6 +2641,7 @@ class _FinishDialogueState extends State<_FinishDialogue> {
       checkIns: widget.checkIns,
       now: widget.now(),
       choice: choice,
+      weekStartsOn: widget.weekStartsOn,
     );
     final runs = [
       for (final run in widget.runs)
@@ -2780,6 +2936,326 @@ Widget _countEditor({
     ],
   );
 }
+
+const _appVersionName = '1.0.0';
+
+class _PreferencesDialogue extends StatefulWidget {
+  const _PreferencesDialogue({
+    required this.firstRun,
+    required this.existing,
+    required this.now,
+    required this.notifications,
+    required this.saveSettings,
+  });
+
+  final bool firstRun;
+  final Settings? existing;
+  final DateTime Function() now;
+  final LocalStreakNotifications? notifications;
+  final Future<void> Function(Settings settings) saveSettings;
+
+  @override
+  State<_PreferencesDialogue> createState() => _PreferencesDialogueState();
+}
+
+class _PreferencesDialogueState extends State<_PreferencesDialogue>
+    with WidgetsBindingObserver {
+  late NotificationTime _start;
+  late NotificationTime _end;
+  late Weekday _week;
+  bool? _granted;
+  var _readFailed = false;
+  var _saving = false;
+  String? _windowError;
+  String? _openError;
+  String? _saveError;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final existing = widget.existing;
+    _start = existing?.sleepWindowStart ?? const NotificationTime(22, 0);
+    _end = existing?.sleepWindowEnd ?? const NotificationTime(23, 0);
+    _week = existing?.weekStartsOn ?? Weekday.monday;
+    _readGrant();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _readGrant();
+  }
+
+  Future<void> _readGrant() async {
+    final notifications = widget.notifications;
+    if (notifications == null) {
+      if (!mounted) return;
+      setState(() {
+        _granted = null;
+        _readFailed = true;
+      });
+      return;
+    }
+    try {
+      final enabled = await notifications.notificationsGranted();
+      if (!mounted) return;
+      setState(() {
+        _granted = enabled;
+        _readFailed = enabled == null;
+      });
+    } catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'streak preferences',
+          context: ErrorDescription('while reading notification permission'),
+        ),
+      );
+      if (!mounted) return;
+      setState(() {
+        _granted = null;
+        _readFailed = true;
+      });
+    }
+  }
+
+  Future<void> _pick(bool start) async {
+    final current = start ? _start : _end;
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: current.hour, minute: current.minute),
+    );
+    if (!mounted || picked == null) return;
+    setState(() {
+      final time = NotificationTime(picked.hour, picked.minute);
+      if (start) {
+        _start = time;
+      } else {
+        _end = time;
+      }
+      if (_sleepOrdered(_start, _end)) _windowError = null;
+    });
+  }
+
+  Future<void> _onSwitch(bool enable) async {
+    final granted = _granted;
+    final notifications = widget.notifications;
+    if (granted == null || notifications == null || enable == granted) return;
+    bool? requestGranted;
+    if (enable) {
+      try {
+        requestGranted = await notifications.requestNotificationPermission();
+      } catch (error, stackTrace) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: error,
+            stack: stackTrace,
+            library: 'streak preferences',
+            context: ErrorDescription(
+              'while requesting notification permission',
+            ),
+          ),
+        );
+        if (!mounted) return;
+        setState(
+          () => _openError = 'Notification settings could not be opened.',
+        );
+        return;
+      }
+    }
+    final handoff = notificationSettingsHandOff(
+      granted: granted,
+      enable: enable,
+      requestGranted: requestGranted,
+    );
+    if (!mounted) return;
+    if (handoff == NotificationSettingsHandOff.stay) {
+      setState(() => _granted = true);
+      return;
+    }
+    try {
+      final opened = await notifications.openNotificationSettings();
+      if (!mounted) return;
+      if (!opened) {
+        setState(
+          () => _openError = 'Notification settings could not be opened.',
+        );
+      }
+    } catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'streak preferences',
+          context: ErrorDescription('while opening notification settings'),
+        ),
+      );
+      if (!mounted) return;
+      setState(() => _openError = 'Notification settings could not be opened.');
+    }
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    if (!_sleepOrdered(_start, _end)) {
+      setState(() {
+        _windowError = 'Sleep ends after it starts, on the same day.';
+      });
+      return;
+    }
+    final existing = widget.existing;
+    final permission = _granted == null
+        ? existing?.notificationPermission
+        : (_granted!
+              ? NotificationPermission.granted
+              : NotificationPermission.denied);
+    final unchanged =
+        existing != null &&
+        existing.sleepWindowStart == _start &&
+        existing.sleepWindowEnd == _end &&
+        existing.weekStartsOn == _week &&
+        existing.notificationPermission == permission;
+    if (unchanged) {
+      Navigator.of(context).pop(existing);
+      return;
+    }
+    final Settings next;
+    if (existing == null) {
+      final created = Settings.initial(now: widget.now);
+      next = created.withPreferences(
+        updatedAt: created.updatedAt,
+        sleepWindowStart: _start,
+        sleepWindowEnd: _end,
+        weekStartsOn: _week,
+        notificationPermission: permission,
+      );
+    } else {
+      next = existing.withPreferences(
+        updatedAt: widget.now(),
+        sleepWindowStart: _start,
+        sleepWindowEnd: _end,
+        weekStartsOn: _week,
+        notificationPermission: permission,
+      );
+    }
+    setState(() => _saving = true);
+    try {
+      await widget.saveSettings(next);
+    } catch (error, stackTrace) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _saveError = 'Preferences could not be saved.';
+        });
+      }
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'streak preferences',
+          context: ErrorDescription('while saving preferences'),
+        ),
+      );
+      return;
+    }
+    if (!mounted) return;
+    Navigator.of(context).pop(next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Preferences'),
+      content: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!widget.firstRun) ...[
+              const Text('Streakme'),
+              const Text(_appVersionName),
+            ],
+            const Text('When do you go to sleep?'),
+            const Text(
+              'Set an approximate window. This is just to prevent you from missing a check-in, and you can turn it off anytime by disabling notifications for this app.',
+            ),
+            TextButton(
+              onPressed: _saving ? null : () => _pick(true),
+              child: Text('Sleep starts ${_start.toJson()}'),
+            ),
+            TextButton(
+              onPressed: _saving ? null : () => _pick(false),
+              child: Text('Sleep ends ${_end.toJson()}'),
+            ),
+            if (_windowError != null)
+              Text(
+                _windowError!,
+                style: const TextStyle(color: StreakColors.paleOrange),
+              ),
+            const Text('When does your week start?'),
+            const Text('This is only so weekly streaks are tracked correctly.'),
+            RadioGroup<Weekday>(
+              groupValue: _week,
+              onChanged: (day) {
+                if (day == null || _saving) return;
+                setState(() => _week = day);
+              },
+              child: const Column(
+                children: [
+                  RadioListTile<Weekday>(
+                    title: Text('Monday'),
+                    value: Weekday.monday,
+                  ),
+                  RadioListTile<Weekday>(
+                    title: Text('Sunday'),
+                    value: Weekday.sunday,
+                  ),
+                ],
+              ),
+            ),
+            SwitchListTile(
+              title: const Text('Notifications'),
+              value: _granted ?? false,
+              onChanged: _granted == null || _saving ? null : _onSwitch,
+            ),
+            if (_readFailed) const Text('Notifications could not be read.'),
+            if (_openError != null)
+              Text(
+                _openError!,
+                style: const TextStyle(color: StreakColors.paleOrange),
+              ),
+            if (_saveError != null)
+              Text(
+                _saveError!,
+                style: const TextStyle(color: StreakColors.paleOrange),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        if (!widget.firstRun)
+          TextButton(
+            onPressed: _saving ? null : () => Navigator.of(context).pop(),
+            child: const Text('Close'),
+          ),
+        TextButton(
+          onPressed: _saving ? null : _save,
+          child: const Text('Save'),
+        ),
+      ],
+    );
+  }
+}
+
+bool _sleepOrdered(NotificationTime start, NotificationTime end) =>
+    end.hour * 60 + end.minute > start.hour * 60 + start.minute;
 
 String _formatTime(TimeOfDay time) {
   final hour = time.hour.toString().padLeft(2, '0');

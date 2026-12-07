@@ -1,8 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_local_notifications_platform_interface/flutter_local_notifications_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:streak_me/main.dart';
+import 'package:streak_me/streak/local_notifications.dart';
 import 'package:streak_me/streak/check_in.dart';
 import 'package:streak_me/streak/definition.dart';
 import 'package:streak_me/streak/run.dart';
@@ -86,7 +90,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('The saved streaks could not be read.'), findsNothing);
+    expect(find.text('When do you go to sleep?'), findsNothing);
     expect(find.text('Read'), findsOneWidget);
+    expect(saves, 0);
+
+    await tester.tap(find.byTooltip('Preferences'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Preferences could not be read.'), findsOneWidget);
     expect(saves, 0);
   });
 
@@ -108,10 +119,18 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Read'), findsOneWidget);
+    expect(find.text('When do you go to sleep?'), findsOneWidget);
+    expect(saved, isNull);
+
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
     final written = saved;
     expect(written, isNotNull);
     expect(written!.sleepWindowStart, const NotificationTime(22, 0));
     expect(written.sleepWindowEnd, const NotificationTime(23, 0));
+    expect(written.weekStartsOn, Weekday.monday);
+    expect(written.notificationPermission, isNull);
     expect(RegExp(r'^[0-9a-f]{32}$').hasMatch(written.id), isTrue);
   });
 
@@ -136,6 +155,116 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.text('Read'), findsOneWidget);
+    expect(saves, 0);
+  });
+
+  testWidgets('a cold launch writes a changed notification grant', (
+    tester,
+  ) async {
+    final written = <Settings>[];
+    final now = DateTime.utc(2026, 12, 7, 8);
+    final existing =
+        Settings.initial(
+          now: () => DateTime.utc(2026, 12, 1),
+          newId: () => 'abc123abc123abc123abc123abc123ab',
+        ).withPreferences(
+          updatedAt: DateTime.utc(2026, 12, 1),
+          sleepWindowStart: const NotificationTime(21, 30),
+          sleepWindowEnd: const NotificationTime(22, 15),
+          weekStartsOn: Weekday.sunday,
+          notificationPermission: NotificationPermission.denied,
+        );
+    final previousPlatform = debugDefaultTargetPlatformOverride;
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = previousPlatform);
+    FlutterLocalNotificationsPlatform.instance = _GrantAndroid(enabled: true);
+
+    await tester.pumpWidget(
+      StreakApp(
+        loadDefinitions: () async => [_made(schedule: const DailySchedule(1))],
+        saveDefinitions: (_) async {},
+        loadRuns: _loadNoRuns,
+        saveRuns: _saveNoRuns,
+        loadCheckIns: _loadNoCheckIns,
+        saveCheckIns: _saveNoCheckIns,
+        loadSettings: () async => existing,
+        saveSettings: (settings) async => written.add(settings),
+        notifications: LocalStreakNotifications(),
+        now: () => now,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Read'), findsOneWidget);
+    expect(find.text('When do you go to sleep?'), findsNothing);
+    expect(written, hasLength(1));
+    final saved = written.single;
+    expect(saved.id, existing.id);
+    expect(saved.sleepWindowStart, const NotificationTime(21, 30));
+    expect(saved.sleepWindowEnd, const NotificationTime(22, 15));
+    expect(saved.weekStartsOn, Weekday.sunday);
+    expect(saved.notificationPermission, NotificationPermission.granted);
+    expect(saved.updatedAt, now);
+  });
+
+  testWidgets('system back leaves the first-run dialogue open', (tester) async {
+    Settings? saved;
+
+    await tester.pumpWidget(
+      StreakApp(
+        loadDefinitions: () async => [_made(schedule: const DailySchedule(1))],
+        saveDefinitions: (_) async {},
+        loadRuns: _loadNoRuns,
+        saveRuns: _saveNoRuns,
+        loadCheckIns: _loadNoCheckIns,
+        saveCheckIns: _saveNoCheckIns,
+        loadSettings: () async => null,
+        saveSettings: (settings) async => saved = settings,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('When do you go to sleep?'), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(find.text('When do you go to sleep?'), findsOneWidget);
+    expect(saved, isNull);
+  });
+
+  testWidgets('system back closes the gear dialogue without saving', (
+    tester,
+  ) async {
+    var saves = 0;
+    final existing = Settings.initial(
+      now: () => DateTime.utc(2026, 12, 7),
+      newId: () => 'abc123abc123abc123abc123abc123ab',
+    );
+
+    await tester.pumpWidget(
+      StreakApp(
+        loadDefinitions: () async => [_made(schedule: const DailySchedule(1))],
+        saveDefinitions: (_) async {},
+        loadRuns: _loadNoRuns,
+        saveRuns: _saveNoRuns,
+        loadCheckIns: _loadNoCheckIns,
+        saveCheckIns: _saveNoCheckIns,
+        loadSettings: () async => existing,
+        saveSettings: (_) async => saves += 1,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Preferences'));
+    await tester.pumpAndSettle();
+    expect(find.text('When do you go to sleep?'), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(find.text('When do you go to sleep?'), findsNothing);
     expect(find.text('Read'), findsOneWidget);
     expect(saves, 0);
   });
@@ -1856,4 +1985,13 @@ List<CheckIn> _loggedDays(
     logs.add((result as CheckInLogged).checkIn);
   }
   return logs;
+}
+
+class _GrantAndroid extends AndroidFlutterLocalNotificationsPlugin {
+  _GrantAndroid({required this.enabled});
+
+  final bool enabled;
+
+  @override
+  Future<bool?> areNotificationsEnabled() async => enabled;
 }

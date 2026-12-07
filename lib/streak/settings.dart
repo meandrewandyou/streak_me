@@ -1,23 +1,30 @@
 import 'dart:math';
 
+import 'definition.dart';
 import 'run.dart';
+
+/// Whether the system currently allows notifications.
+enum NotificationPermission { granted, denied }
 
 /// The one settings record on the device.
 ///
-/// This feature stores the sleep window only. Theme, week start, and
-/// notification permission stay unset until a later feature adds them.
+/// Theme stays unset until a later feature adds it.
 final class Settings {
   Settings._({
     required this.id,
     required this.updatedAt,
     required this.sleepWindowStart,
     required this.sleepWindowEnd,
+    required this.weekStartsOn,
+    required this.notificationPermission,
   });
 
   final String id;
   final DateTime updatedAt;
   final NotificationTime sleepWindowStart;
   final NotificationTime sleepWindowEnd;
+  final Weekday weekStartsOn;
+  final NotificationPermission? notificationPermission;
 
   /// The first window: 22:00–23:00, with a new id and [updatedAt].
   ///
@@ -34,6 +41,8 @@ final class Settings {
       updatedAt: clock().toUtc(),
       sleepWindowStart: const NotificationTime(22, 0),
       sleepWindowEnd: const NotificationTime(23, 0),
+      weekStartsOn: Weekday.monday,
+      notificationPermission: null,
     );
   }
 
@@ -51,6 +60,26 @@ final class Settings {
       updatedAt: _requiredTimestamp(map['updatedAt'], 'updatedAt'),
       sleepWindowStart: start,
       sleepWindowEnd: end,
+      weekStartsOn: _readWeekStart(map),
+      notificationPermission: _readPermission(map),
+    );
+  }
+
+  /// A new record with the same id and the chosen preferences.
+  Settings withPreferences({
+    required DateTime updatedAt,
+    required NotificationTime sleepWindowStart,
+    required NotificationTime sleepWindowEnd,
+    required Weekday weekStartsOn,
+    required NotificationPermission? notificationPermission,
+  }) {
+    return Settings._(
+      id: id,
+      updatedAt: updatedAt.toUtc(),
+      sleepWindowStart: sleepWindowStart,
+      sleepWindowEnd: sleepWindowEnd,
+      weekStartsOn: weekStartsOn,
+      notificationPermission: notificationPermission,
     );
   }
 
@@ -60,6 +89,9 @@ final class Settings {
       'updatedAt': updatedAt.toUtc().toIso8601String(),
       'sleepWindowStart': sleepWindowStart.toJson(),
       'sleepWindowEnd': sleepWindowEnd.toJson(),
+      'weekStartsOn': weekStartsOn.name,
+      if (notificationPermission != null)
+        'notificationPermission': notificationPermission!.name,
     };
   }
 
@@ -69,11 +101,19 @@ final class Settings {
       other.id == id &&
       other.updatedAt == updatedAt &&
       other.sleepWindowStart == sleepWindowStart &&
-      other.sleepWindowEnd == sleepWindowEnd;
+      other.sleepWindowEnd == sleepWindowEnd &&
+      other.weekStartsOn == weekStartsOn &&
+      other.notificationPermission == notificationPermission;
 
   @override
-  int get hashCode =>
-      Object.hash(id, updatedAt, sleepWindowStart, sleepWindowEnd);
+  int get hashCode => Object.hash(
+    id,
+    updatedAt,
+    sleepWindowStart,
+    sleepWindowEnd,
+    weekStartsOn,
+    notificationPermission,
+  );
 }
 
 Map<String, Object?> _asMap(Object? json, String label) {
@@ -114,6 +154,24 @@ NotificationTime _readTime(Object? value, String label) {
 }
 
 int _minutes(NotificationTime time) => time.hour * 60 + time.minute;
+
+Weekday _readWeekStart(Map<String, Object?> map) {
+  if (!map.containsKey('weekStartsOn')) return Weekday.monday;
+  final value = map['weekStartsOn'];
+  if (value == 'monday') return Weekday.monday;
+  if (value == 'sunday') return Weekday.sunday;
+  throw const FormatException('weekStartsOn must be monday or sunday');
+}
+
+NotificationPermission? _readPermission(Map<String, Object?> map) {
+  if (!map.containsKey('notificationPermission')) return null;
+  final value = map['notificationPermission'];
+  if (value == 'granted') return NotificationPermission.granted;
+  if (value == 'denied') return NotificationPermission.denied;
+  throw const FormatException(
+    'notificationPermission must be granted or denied',
+  );
+}
 
 String _newSettingsId() {
   final random = Random.secure();

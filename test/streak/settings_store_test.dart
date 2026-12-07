@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:streak_me/streak/definition.dart';
 import 'package:streak_me/streak/run.dart';
 import 'package:streak_me/streak/settings.dart';
 import 'package:streak_me/streak/settings_store.dart';
@@ -45,11 +46,14 @@ void main() {
     expect(loaded.updatedAt, DateTime.utc(2026, 12, 7, 6));
     expect(loaded.sleepWindowStart, const NotificationTime(22, 0));
     expect(loaded.sleepWindowEnd, const NotificationTime(23, 0));
+    expect(loaded.weekStartsOn, Weekday.monday);
+    expect(loaded.notificationPermission, isNull);
     expect(jsonDecode(first), {
       'id': id,
       'updatedAt': '2026-12-07T06:00:00.000Z',
       'sleepWindowStart': '22:00',
       'sleepWindowEnd': '23:00',
+      'weekStartsOn': 'monday',
     });
     expect(second, first);
   });
@@ -63,7 +67,29 @@ void main() {
 
     expect(loaded!.sleepWindowStart, const NotificationTime(21, 0));
     expect(loaded.sleepWindowEnd, const NotificationTime(22, 30));
+    expect(loaded.weekStartsOn, Weekday.monday);
+    expect(loaded.notificationPermission, isNull);
     expect(await file.readAsString(), original);
+  });
+
+  test('sunday and a permission round-trip, and load does not rewrite', () async {
+    const original =
+        '{"id":"abc123abc123abc123abc123abc123ab","updatedAt":"2026-12-07T06:00:00.000Z","sleepWindowStart":"22:00","sleepWindowEnd":"23:00","weekStartsOn":"sunday","notificationPermission":"granted"}';
+    await file.writeAsString(original);
+
+    final loaded = await store.load();
+
+    expect(loaded!.weekStartsOn, Weekday.sunday);
+    expect(loaded.notificationPermission, NotificationPermission.granted);
+    expect(await file.readAsString(), original);
+
+    final decoded = Map<String, Object?>.from(jsonDecode(original) as Map);
+    decoded['notificationPermission'] = 'denied';
+    await store.save(Settings.fromJson(decoded));
+    expect(
+      (await store.load())!.notificationPermission,
+      NotificationPermission.denied,
+    );
   });
 
   test('an initial id is 32 lowercase hex characters', () {
@@ -72,6 +98,29 @@ void main() {
     expect(RegExp(r'^[0-9a-f]{32}$').hasMatch(settings.id), isTrue);
     expect(settings.sleepWindowStart, const NotificationTime(22, 0));
     expect(settings.sleepWindowEnd, const NotificationTime(23, 0));
+    expect(settings.weekStartsOn, Weekday.monday);
+    expect(settings.notificationPermission, isNull);
+  });
+
+  test('rejects a week start or permission outside the allowed names', () {
+    const base = {
+      'id': 'abc123abc123abc123abc123abc123ab',
+      'updatedAt': '2026-12-07T06:00:00.000Z',
+      'sleepWindowStart': '22:00',
+      'sleepWindowEnd': '23:00',
+    };
+    for (final extra in [
+      {'weekStartsOn': 'tuesday'},
+      {'weekStartsOn': 'maybe'},
+      {'weekStartsOn': null},
+      {'notificationPermission': 'maybe'},
+      {'notificationPermission': null},
+    ]) {
+      expect(
+        () => Settings.fromJson({...base, ...extra}),
+        throwsFormatException,
+      );
+    }
   });
 
   test('rejects a window whose end is not after its start', () {
@@ -94,6 +143,7 @@ void main() {
       '[]',
       '{"id":"short"}',
       '{"id":"abc123abc123abc123abc123abc123ab","updatedAt":"2026-12-07T06:00:00.000Z","sleepWindowStart":"22:00","sleepWindowEnd":"22:00"}',
+      '{"id":"abc123abc123abc123abc123abc123ab","updatedAt":"2026-12-07T06:00:00.000Z","sleepWindowStart":"22:00","sleepWindowEnd":"23:00","weekStartsOn":"tuesday"}',
     ];
 
     for (final original in cases) {

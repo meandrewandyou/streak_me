@@ -157,16 +157,33 @@ final class LocalStreakNotifications {
     }
   }
 
-  Future<bool> _allow() async {
+  /// The system notification grant, or null when this platform cannot say.
+  Future<bool?> notificationsGranted() async {
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    if (android != null) return android.areNotificationsEnabled();
+    final ios = _plugin
+        .resolvePlatformSpecificImplementation<
+          IOSFlutterLocalNotificationsPlugin
+        >();
+    if (ios != null) {
+      final options = await ios.checkPermissions();
+      return options?.isEnabled;
+    }
+    return null;
+  }
+
+  /// Asks for notification permission only. Scheduling asks for exact alarms.
+  Future<bool> requestNotificationPermission() async {
     final android = _plugin
         .resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin
         >();
     if (android != null) {
       final granted = await android.requestNotificationsPermission();
-      if (granted == false) return false;
-      await android.requestExactAlarmsPermission();
-      return true;
+      return granted != false;
     }
     final ios = _plugin
         .resolvePlatformSpecificImplementation<
@@ -177,6 +194,22 @@ final class LocalStreakNotifications {
       return granted ?? false;
     }
     return false;
+  }
+
+  /// Opens this app's notification settings. False when the screen does not open.
+  Future<bool> openNotificationSettings() async {
+    final opened = await _plugin.openAppNotificationSettings();
+    return opened == true;
+  }
+
+  Future<bool> _allow() async {
+    if (!await requestNotificationPermission()) return false;
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    if (android != null) await android.requestExactAlarmsPermission();
+    return true;
   }
 }
 
