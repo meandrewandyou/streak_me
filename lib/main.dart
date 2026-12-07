@@ -55,6 +55,7 @@ Future<void> main() async {
   }
   try {
     await _addChartSample(definitions, runs, checkIns);
+    await _addFailedSample(definitions, runs);
   } on FormatException {
     // A corrupt store is reported by the home screen.
   }
@@ -137,6 +138,44 @@ Future<void> _addChartSample(
   await definitions.save([...storedDefinitions, created.definition]);
   await runs.save([...(await runs.load()), run]);
   await checkIns.save([...(await checkIns.load()), ...logged]);
+}
+
+/// A finished run that failed, so the red glass card can be seen.
+///
+/// Written once, and left alone when it is already stored.
+Future<void> _addFailedSample(
+  DefinitionStore definitions,
+  RunStore runs,
+) async {
+  const definitionId = 'failed-sample-definition';
+  final storedDefinitions = await definitions.load();
+  if (storedDefinitions.any((definition) => definition.id == definitionId)) {
+    return;
+  }
+
+  final created = Definition.create(
+    name: 'I failed',
+    schedule: const DailySchedule(1),
+    endDate: DateTime.utc(2026, 12, 6),
+    now: () => DateTime.utc(2026, 12, 1, 8),
+    newId: () => definitionId,
+  );
+  if (created is! DefinitionCreated) return;
+
+  final run = Run.fromJson({
+    'id': 'failed-sample-run',
+    'createdAt': '2026-12-01T08:00:00.000Z',
+    'updatedAt': '2026-12-03T08:00:00.000Z',
+    'definitionId': definitionId,
+    'startDate': '2026-12-01',
+    'plannedEndDate': '2026-12-06',
+    'status': 'ended',
+    'outcome': 'failed',
+    'endedAt': '2026-12-03T08:00:00.000Z',
+    'endedOn': '2026-12-03',
+  });
+  await definitions.save([...storedDefinitions, created.definition]);
+  await runs.save([...(await runs.load()), run]);
 }
 
 class StreakApp extends StatefulWidget {
@@ -484,15 +523,14 @@ class _StreakHomeState extends State<_StreakHome>
   }
 
   Future<void> _openForm() async {
-    final saved = await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(
-        builder: (context) => _StreakForm(
-          existing: _definitions,
-          saveDefinitions: widget.saveDefinitions,
-          existingRuns: _runs,
-          saveRuns: widget.saveRuns,
-          today: _today(),
-        ),
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) => _StreakForm(
+        existing: _definitions,
+        saveDefinitions: widget.saveDefinitions,
+        existingRuns: _runs,
+        saveRuns: widget.saveRuns,
+        today: _today(),
       ),
     );
     if (saved == true) {
@@ -874,7 +912,17 @@ class _StreakHomeState extends State<_StreakHome>
   }
 
   Widget _scaffold(bool ready) {
+    final detailOpen =
+        ready && (_openRun() != null || _openFinishedRun() != null);
     return Scaffold(
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+      floatingActionButton: detailOpen
+          ? null
+          : GlassDisc(
+              buttonKey: const Key('newStreak'),
+              tooltip: 'New streak',
+              onPressed: ready ? _openForm : null,
+            ),
       appBar: ready
           ? AppBar(
               centerTitle: false,
@@ -932,12 +980,7 @@ class _StreakHomeState extends State<_StreakHome>
     final message = _load == _HomeLoad.failed
         ? 'The saved streaks could not be read.'
         : 'Loading streaks';
-    return Column(
-      children: [
-        Expanded(child: Center(child: Text(message))),
-        _newStreakButton(onPressed: null),
-      ],
-    );
+    return Center(child: Text(message));
   }
 
   Widget _readyBody() {
@@ -954,16 +997,7 @@ class _StreakHomeState extends State<_StreakHome>
         Expanded(
           child: TabBarView(
             controller: _tabs,
-            children: [
-              Column(
-                children: [
-                  Expanded(child: _definitionList()),
-                  _newStreakButton(onPressed: _openForm),
-                ],
-              ),
-              _activeTab(),
-              _finishedTab(),
-            ],
+            children: [_definitionList(), _activeTab(), _finishedTab()],
           ),
         ),
       ],
@@ -979,39 +1013,62 @@ class _StreakHomeState extends State<_StreakHome>
       return const Center(child: Text('No streaks yet.'));
     }
     return ListView.builder(
+      padding: const EdgeInsets.only(bottom: 128),
       itemCount: listed.length,
       itemBuilder: (context, index) {
         final definition = listed[index];
+        final active = _hasActiveRun(definition.id);
         return Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _nameRow(definition.name, _badgeCount(definition.id, _runs)),
-              if (_hasActiveRun(definition.id)) _inProgressLabel(),
-              Text(_describeSchedule(definition.schedule)),
-              if (definition.endDate != null)
-                Text('Ends ${_formatEndDate(definition.endDate!)}'),
-              for (final line in _statLines(definition, _runs, _today()))
-                Text(line),
-              if (!_hasActiveRun(definition.id))
-                TextButton(
-                  key: ValueKey('start-${definition.id}'),
-                  onPressed: () => _openStart(definition),
-                  child: const Text('Start'),
+          child: GlassCard(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _nameRow(
+                        definition.name,
+                        _badgeCount(definition.id, _runs),
+                      ),
+                      if (active) _inProgressLabel(),
+                      Text(_describeSchedule(definition.schedule)),
+                      if (definition.endDate != null)
+                        Text('Ends ${_formatEndDate(definition.endDate!)}'),
+                      for (final line in _statLines(
+                        definition,
+                        _runs,
+                        _today(),
+                      ))
+                        Text(line),
+                    ],
+                  ),
                 ),
-              TextButton(
-                key: ValueKey('edit-${definition.id}'),
-                onPressed: () => _openEdit(definition),
-                child: const Text('Edit'),
-              ),
-              if (!_hasActiveRun(definition.id))
-                TextButton(
-                  key: ValueKey('delete-${definition.id}'),
-                  onPressed: () => _openDelete(definition),
-                  child: const Text('Delete'),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    if (!active)
+                      TextButton(
+                        key: ValueKey('start-${definition.id}'),
+                        onPressed: () => _openStart(definition),
+                        child: const Text('Start'),
+                      ),
+                    TextButton(
+                      key: ValueKey('edit-${definition.id}'),
+                      onPressed: () => _openEdit(definition),
+                      child: const Text('Edit'),
+                    ),
+                    if (!active)
+                      TextButton(
+                        key: ValueKey('delete-${definition.id}'),
+                        onPressed: () => _openDelete(definition),
+                        child: const Text('Delete'),
+                      ),
+                  ],
                 ),
-            ],
+              ],
+            ),
           ),
         );
       },
@@ -1038,26 +1095,44 @@ class _StreakHomeState extends State<_StreakHome>
       return const Center(child: Text('No active streaks.'));
     }
     return ListView.builder(
+      padding: const EdgeInsets.only(bottom: 128),
       itemCount: runs.length,
       itemBuilder: (context, index) {
         final run = runs[index];
         final definition = _definitionFor(run)!;
         return Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _nameRow(definition.name, _badgeCount(definition.id, _runs)),
-              Text('Started ${_formatEndDate(run.startDate)}'),
-              Text('Logged today ${_loggedToday(run)}'),
-              _checkInButton(definition, run),
-              TextButton(
-                key: ValueKey('details-${run.id}'),
-                onPressed: () => setState(() => _openRunId = run.id),
-                child: const Text('Details'),
-              ),
-              _stopButton(definition, run),
-            ],
+          child: GlassCard(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _nameRow(
+                        definition.name,
+                        _badgeCount(definition.id, _runs),
+                      ),
+                      Text('Started ${_formatEndDate(run.startDate)}'),
+                      Text('Logged today ${_loggedToday(run)}'),
+                    ],
+                  ),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    _checkInButton(definition, run),
+                    TextButton(
+                      key: ValueKey('details-${run.id}'),
+                      onPressed: () => setState(() => _openRunId = run.id),
+                      child: const Text('Details'),
+                    ),
+                    _stopButton(definition, run),
+                  ],
+                ),
+              ],
+            ),
           ),
         );
       },
@@ -1171,25 +1246,40 @@ class _StreakHomeState extends State<_StreakHome>
       return const Center(child: Text('No finished streaks.'));
     }
     return ListView.builder(
+      padding: const EdgeInsets.only(bottom: 128),
       itemCount: runs.length,
       itemBuilder: (context, index) {
         final run = runs[index];
         final definition = _definitionFor(run)!;
         return Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _nameRow(definition.name, _finishedCopies(run)),
-              _finishedOutcome(run),
-              Text('Started ${_formatEndDate(run.startDate)}'),
-              Text('Ended ${_formatEndDate(run.endedOn!)}'),
-              TextButton(
-                key: ValueKey('finished-details-${run.id}'),
-                onPressed: () => setState(() => _openFinishedRunId = run.id),
-                child: const Text('Details'),
-              ),
-            ],
+          child: GlassCard(
+            tint: switch (run.outcome) {
+              RunOutcome.succeeded => GlassTint.success,
+              RunOutcome.failed => GlassTint.failure,
+              _ => GlassTint.neutral,
+            },
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _nameRow(definition.name, _finishedCopies(run)),
+                      _finishedOutcome(run),
+                      Text('Started ${_formatEndDate(run.startDate)}'),
+                      Text('Ended ${_formatEndDate(run.endedOn!)}'),
+                    ],
+                  ),
+                ),
+                TextButton(
+                  key: ValueKey('finished-details-${run.id}'),
+                  onPressed: () => setState(() => _openFinishedRunId = run.id),
+                  child: const Text('Details'),
+                ),
+              ],
+            ),
           ),
         );
       },
@@ -1270,29 +1360,6 @@ class _StreakHomeState extends State<_StreakHome>
       ),
     );
   }
-
-  Widget _newStreakButton({required VoidCallback? onPressed}) {
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: SizedBox(
-        width: double.infinity,
-        child: TextButton(
-          key: const Key('newStreak'),
-          onPressed: onPressed,
-          style: TextButton.styleFrom(
-            foregroundColor: Theme.of(context).colorScheme.onSurface,
-            disabledForegroundColor: Theme.of(context).colorScheme.onSurface
-                .withValues(alpha: 0.38),
-            minimumSize: const Size(64, 48),
-            shape: const RoundedRectangleBorder(
-              borderRadius: BorderRadius.all(Radius.circular(16)),
-            ),
-          ),
-          child: const Text('New streak'),
-        ),
-      ),
-    );
-  }
 }
 
 enum _Repeat { daily, weekly }
@@ -1342,6 +1409,7 @@ class _StreakFormState extends State<_StreakForm> {
   String? _daysError;
   String? _saveError;
   var _dayErrors = <Weekday, String>{};
+  var _step = 0;
 
   @override
   void initState() {
@@ -1508,6 +1576,13 @@ class _StreakFormState extends State<_StreakForm> {
         _dayErrors = dayErrors;
         _endDateError = endDateError;
         _saveError = null;
+        if (nameError != null) {
+          _step = 0;
+        } else if (countError != null ||
+            daysError != null ||
+            dayErrors.isNotEmpty) {
+          _step = 1;
+        }
       });
       if (nameError != null) {
         _nameFocus.requestFocus();
@@ -1606,6 +1681,52 @@ class _StreakFormState extends State<_StreakForm> {
     return errors;
   }
 
+  void _forward() {
+    if (_saving) return;
+    if (_step == 0) {
+      if (_name.text.trim().isEmpty) {
+        setState(() => _nameError = 'Enter a name.');
+        _nameFocus.requestFocus();
+        return;
+      }
+      setState(() {
+        _nameError = null;
+        _step = 1;
+      });
+      return;
+    }
+    if (_step == 1) {
+      final result = Definition.create(
+        name: _name.text,
+        valueName: _valueName.text,
+        schedule: _schedule(),
+        endDate: _pickedEndDate,
+      );
+      final countError = _errorText(
+        result,
+        DefinitionValidationCode.countBelowOne,
+      );
+      final daysError = _errorText(result, DefinitionValidationCode.noWeekdays);
+      final dayErrors = _weekdayErrors(result);
+      if (countError != null || daysError != null || dayErrors.isNotEmpty) {
+        setState(() {
+          _countError = countError;
+          _daysError = daysError;
+          _dayErrors = dayErrors;
+        });
+        return;
+      }
+      setState(() {
+        _countError = null;
+        _daysError = null;
+        _dayErrors = {};
+        _step = 2;
+      });
+      return;
+    }
+    _submit();
+  }
+
   String _message(DefinitionValidationCode code) {
     return switch (code) {
       DefinitionValidationCode.emptyName => 'Enter a name.',
@@ -1625,146 +1746,170 @@ class _StreakFormState extends State<_StreakForm> {
   Widget build(BuildContext context) {
     final showCount =
         _repeat == _Repeat.daily || _placement == _Placement.anyDays;
-    return Scaffold(
-      appBar: AppBar(title: const Text('New streak')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          TextField(
-            key: const Key('streakName'),
-            controller: _name,
-            focusNode: _nameFocus,
-            decoration: InputDecoration(
-              labelText: 'I want to focus on...',
-              errorText: _nameError,
-            ),
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            key: const Key('streakValueName'),
-            controller: _valueName,
-            decoration: const InputDecoration(
-              labelText: 'Value name (optional)',
-              helperText: 'Value you wish to track. Minutes - for reading, reps - for push-ups etc. You got the idea🧠 Check-ins record that number, and charts show it.',
-              helperMaxLines: 4,
-            ),
-          ),
-          const SizedBox(height: 16),
-          const Text('Schedule'),
-          const SizedBox(height: 8),
-          SegmentedButton<_Repeat>(
-            showSelectedIcon: false,
-            segments: const [
-              ButtonSegment(value: _Repeat.daily, label: Text('Daily')),
-              ButtonSegment(value: _Repeat.weekly, label: Text('Weekly')),
-            ],
-            selected: {_repeat},
-            onSelectionChanged: (selection) {
-              setState(() => _repeat = selection.first);
-            },
-          ),
-          if (_repeat == _Repeat.weekly) ...[
-            const SizedBox(height: 16),
-            SegmentedButton<_Placement>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(
-                  value: _Placement.anyDays,
-                  label: Text('Any days'),
+    final available = MediaQuery.sizeOf(context).width - 80;
+    return GlassAlert(
+      title: const Text('New streak'),
+      content: SizedBox(
+        width: available > 420 ? 420 : available,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('${_step + 1} of 3'),
+            const SizedBox(height: 12),
+            if (_step == 0) ...[
+              TextField(
+                key: const Key('streakName'),
+                controller: _name,
+                focusNode: _nameFocus,
+                decoration: InputDecoration(
+                  labelText: 'I want to focus on...',
+                  errorText: _nameError,
                 ),
-                ButtonSegment(
-                  value: _Placement.specificDays,
-                  label: Text('Specific days'),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                key: const Key('streakValueName'),
+                controller: _valueName,
+                decoration: const InputDecoration(
+                  labelText: 'Value name (optional)',
+                  helperText: 'Value you wish to track. Minutes - for reading, reps - for push-ups etc. You got the idea🧠',
+                  helperMaxLines: 4,
+                ),
+              ),
+            ] else if (_step == 1) ...[
+              const Text('Schedule'),
+              const SizedBox(height: 8),
+              SegmentedButton<_Repeat>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: _Repeat.daily, label: Text('Daily')),
+                  ButtonSegment(value: _Repeat.weekly, label: Text('Weekly')),
+                ],
+                selected: {_repeat},
+                onSelectionChanged: (selection) {
+                  setState(() => _repeat = selection.first);
+                },
+              ),
+              if (_repeat == _Repeat.weekly) ...[
+                const SizedBox(height: 16),
+                SegmentedButton<_Placement>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(
+                      value: _Placement.anyDays,
+                      label: Text('Any days'),
+                    ),
+                    ButtonSegment(
+                      value: _Placement.specificDays,
+                      label: Text('Specific days'),
+                    ),
+                  ],
+                  selected: {_placement},
+                  onSelectionChanged: (selection) {
+                    setState(() => _placement = selection.first);
+                  },
                 ),
               ],
-              selected: {_placement},
-              onSelectionChanged: (selection) {
-                setState(() => _placement = selection.first);
-              },
-            ),
-          ],
-          if (showCount) ...[
-            const SizedBox(height: 16),
-            _countEditor(
-              controller: _count,
-              fieldKey: const Key('streakCount'),
-              label: _repeat == _Repeat.daily
-                  ? 'Times per day'
-                  : 'Times per week',
-              errorText: _countError,
-              floor: 1,
-              onEdited: () => setState(() => _countError = null),
-            ),
-          ],
-          if (_repeat == _Repeat.weekly &&
-              _placement == _Placement.specificDays) ...[
-            const SizedBox(height: 16),
-            const Text('Days'),
-            for (final weekday in Weekday.values) _dayRow(weekday),
-            if (_daysError != null)
-              Text(
-                _daysError!,
-                style: const TextStyle(color: StreakColors.paleOrange),
-              ),
-          ],
-          const SizedBox(height: 16),
-          TextField(
-            key: const Key('streakStartDate'),
-            controller: _startDate,
-            readOnly: true,
-            showCursor: false,
-            enableInteractiveSelection: false,
-            onTap: _pickStartDate,
-            decoration: InputDecoration(
-              labelText: 'Start date',
-              suffixIcon: IconButton(
-                tooltip: 'Choose start date',
-                onPressed: _pickStartDate,
-                icon: const Icon(Icons.calendar_today),
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            key: const Key('streakEndDate'),
-            controller: _endDate,
-            readOnly: true,
-            showCursor: false,
-            enableInteractiveSelection: false,
-            onTap: _pickEndDate,
-            decoration: InputDecoration(
-              labelText: 'End date (optional)',
-              hintText: 'Select a date',
-              helperText: 'Leave blank for no end date.',
-              errorText: _endDateError,
-              suffixIcon: IconButton(
-                tooltip: _pickedEndDate == null
-                    ? 'Choose end date'
-                    : 'Clear end date',
-                onPressed: _pickedEndDate == null
-                    ? _pickEndDate
-                    : _clearEndDate,
-                icon: Icon(
-                  _pickedEndDate == null ? Icons.calendar_today : Icons.close,
+              if (showCount) ...[
+                const SizedBox(height: 16),
+                _countEditor(
+                  controller: _count,
+                  fieldKey: const Key('streakCount'),
+                  label: _repeat == _Repeat.daily
+                      ? 'Times per day'
+                      : 'Times per week',
+                  errorText: _countError,
+                  floor: 1,
+                  onEdited: () => setState(() => _countError = null),
+                ),
+              ],
+              if (_repeat == _Repeat.weekly &&
+                  _placement == _Placement.specificDays) ...[
+                const SizedBox(height: 16),
+                const Text('Days'),
+                for (final weekday in Weekday.values) _dayRow(weekday),
+                if (_daysError != null)
+                  Text(
+                    _daysError!,
+                    style: const TextStyle(color: StreakColors.paleOrange),
+                  ),
+              ],
+            ] else ...[
+              TextField(
+                key: const Key('streakStartDate'),
+                controller: _startDate,
+                readOnly: true,
+                showCursor: false,
+                enableInteractiveSelection: false,
+                onTap: _pickStartDate,
+                decoration: InputDecoration(
+                  labelText: 'Start date',
+                  suffixIcon: IconButton(
+                    tooltip: 'Choose start date',
+                    onPressed: _pickStartDate,
+                    icon: const Icon(Icons.calendar_today),
+                  ),
                 ),
               ),
-            ),
-          ),
-          if (_saveError != null) ...[
-            const SizedBox(height: 16),
-            Text(
-              _saveError!,
-              style: const TextStyle(color: StreakColors.paleOrange),
-            ),
+              const SizedBox(height: 16),
+              TextField(
+                key: const Key('streakEndDate'),
+                controller: _endDate,
+                readOnly: true,
+                showCursor: false,
+                enableInteractiveSelection: false,
+                onTap: _pickEndDate,
+                decoration: InputDecoration(
+                  labelText: 'End date (optional)',
+                  hintText: 'Select a date',
+                  helperText: 'Leave blank for open streak',
+                  errorText: _endDateError,
+                  suffixIcon: IconButton(
+                    tooltip: _pickedEndDate == null
+                        ? 'Choose end date'
+                        : 'Clear end date',
+                    onPressed: _pickedEndDate == null
+                        ? _pickEndDate
+                        : _clearEndDate,
+                    icon: Icon(
+                      _pickedEndDate == null
+                          ? Icons.calendar_today
+                          : Icons.close,
+                    ),
+                  ),
+                ),
+              ),
+              if (_saveError != null) ...[
+                const SizedBox(height: 16),
+                Text(
+                  _saveError!,
+                  style: const TextStyle(color: StreakColors.paleOrange),
+                ),
+              ],
+            ],
           ],
-          const SizedBox(height: 24),
-          FilledButton(
-            key: const Key('saveStreak'),
-            onPressed: _saving ? null : _submit,
-            child: const Text('Save'),
-          ),
-        ],
+        ),
       ),
+      actions: [
+        TextButton(
+          onPressed: _saving
+              ? null
+              : () {
+                  if (_step == 0) {
+                    Navigator.of(context).pop();
+                  } else {
+                    setState(() => _step -= 1);
+                  }
+                },
+          child: Text(_step == 0 ? 'Close' : 'Back'),
+        ),
+        FilledButton(
+          key: const Key('saveStreak'),
+          onPressed: _saving ? null : _forward,
+          child: Text(_step == 2 ? 'Create' : 'Next'),
+        ),
+      ],
     );
   }
 
@@ -3242,25 +3387,27 @@ class _PreferencesDialogueState extends State<_PreferencesDialogue>
               const Text('Streakme'),
               const Text(_appVersionName),
             ],
-            const Text('When do you go to sleep?'),
-            const Text(
-              'Set an approximate window. This is just to prevent you from missing a check-in, and you can turn it off anytime by disabling notifications for this app.',
+            _helpTitle(
+              'When do you go to sleep?',
+              'Set an approximate window. This is just to prevent you from missing a check-in and send you a final notification.',
             ),
             TextButton(
               onPressed: _saving ? null : () => _pick(true),
-              child: Text('Sleep starts ${_start.toJson()}'),
+              child: Text('From ${_start.toJson()}'),
             ),
             TextButton(
               onPressed: _saving ? null : () => _pick(false),
-              child: Text('Sleep ends ${_end.toJson()}'),
+              child: Text('To ${_end.toJson()}'),
             ),
             if (_windowError != null)
               Text(
                 _windowError!,
                 style: const TextStyle(color: StreakColors.paleOrange),
               ),
-            const Text('When does your week start?'),
-            const Text('This is only so weekly streaks are tracked correctly.'),
+            _helpTitle(
+              'When does your week start?',
+              'To track weekly streaks correctly.',
+            ),
             RadioGroup<Weekday>(
               groupValue: _week,
               onChanged: (day) {
@@ -3312,6 +3459,23 @@ class _PreferencesDialogueState extends State<_PreferencesDialogue>
       ],
     );
   }
+}
+
+Widget _helpTitle(String title, String help) {
+  return Row(
+    children: [
+      Flexible(child: Text(title)),
+      Tooltip(
+        message: help,
+        triggerMode: TooltipTriggerMode.tap,
+        showDuration: const Duration(seconds: 5),
+        child: const Padding(
+          padding: EdgeInsets.all(8),
+          child: Icon(Icons.question_mark, size: 18),
+        ),
+      ),
+    ],
+  );
 }
 
 bool _sleepOrdered(NotificationTime start, NotificationTime end) =>
@@ -3393,7 +3557,7 @@ const _xTickBreadth = 28.0;
 const _xNameBreadth = 22.0;
 const _plotHeight = 240.0;
 
-class _TrackedValueChart extends StatelessWidget {
+class _TrackedValueChart extends StatefulWidget {
   const _TrackedValueChart({
     required this.valueName,
     required this.days,
@@ -3405,10 +3569,29 @@ class _TrackedValueChart extends StatelessWidget {
   final List<CheckIn> checkIns;
 
   @override
+  State<_TrackedValueChart> createState() => _TrackedValueChartState();
+}
+
+class _TrackedValueChartState extends State<_TrackedValueChart> {
+  List<LineBarSpot>? _pressed;
+
+  void _press(FlTouchEvent event, LineTouchResponse? response) {
+    if (event is! FlTapUpEvent) return;
+    final spots = response?.lineBarSpots;
+    setState(() {
+      if (spots == null || spots.isEmpty) {
+        _pressed = null;
+      } else {
+        _pressed = spots;
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final label = Theme.of(context).textTheme.bodyMedium ?? const TextStyle();
     final type = Theme.of(context).colorScheme.onSurface;
-    final glass = Theme.of(context).colorScheme.surface;
+    final page = Theme.of(context).scaffoldBackgroundColor;
     return SizedBox(
       key: const Key('trackedValueChart'),
       height: _plotHeight + _xTickBreadth + _xNameBreadth,
@@ -3422,13 +3605,15 @@ class _TrackedValueChart extends StatelessWidget {
               children: [
                 LineChart(
                   _trackedValueChartData(
-                    days,
-                    checkIns,
-                    valueName,
+                    widget.days,
+                    widget.checkIns,
+                    widget.valueName,
                     plotWidth,
                     label,
                     type,
-                    glass,
+                    page,
+                    onPress: _press,
+                    pressed: _pressed,
                   ),
                   duration: Duration.zero,
                   transformationConfig: const FlTransformationConfig(
@@ -3586,8 +3771,11 @@ LineChartData _trackedValueChartData(
   double plotWidth,
   TextStyle label,
   Color type,
-  Color glass,
-) {
+  Color page, {
+  required void Function(FlTouchEvent event, LineTouchResponse? response)
+  onPress,
+  List<LineBarSpot>? pressed,
+}) {
   final scale = _chartYScale(days);
   final last = (days.length - 1).toDouble();
   final labeled = _labeledDayIndexes(days, plotWidth, label);
@@ -3596,10 +3784,16 @@ LineChartData _trackedValueChartData(
     maxX: last + 0.45,
     minY: scale.$1,
     maxY: scale.$2,
-    backgroundColor: glass,
+    backgroundColor: const Color(0x00000000),
     gridData: const FlGridData(show: false),
     borderData: FlBorderData(show: false),
+    showingTooltipIndicators: [
+      if (pressed != null && pressed.isNotEmpty)
+        ShowingTooltipIndicators(pressed),
+    ],
     lineTouchData: LineTouchData(
+      handleBuiltInTouches: false,
+      touchCallback: onPress,
       touchSpotThreshold: 18,
       distanceCalculator: (touch, spot) => (touch - spot).distance,
       getTouchedSpotIndicator: (bar, indexes) => [
@@ -3619,7 +3813,7 @@ LineChartData _trackedValueChartData(
         maxContentWidth: 200,
         fitInsideHorizontally: true,
         fitInsideVertically: true,
-        getTooltipColor: (spot) => glass,
+        getTooltipColor: (spot) => page,
         getTooltipItems: (spots) => [
           for (final spot in spots)
             LineTooltipItem(
@@ -3673,6 +3867,10 @@ LineChartData _trackedValueChartData(
         isStrokeCapRound: true,
         isStrokeJoinRound: true,
         belowBarData: BarAreaData(show: false),
+        showingIndicators: [
+          if (pressed != null)
+            for (final spot in pressed) spot.spotIndex,
+        ],
         dotData: FlDotData(
           getDotPainter: (spot, percent, bar, index) =>
               FlDotCirclePainter(radius: 4.5, color: type, strokeWidth: 0),

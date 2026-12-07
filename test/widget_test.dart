@@ -280,9 +280,10 @@ void main() {
     expect(find.text('No streaks yet.'), findsOneWidget);
     await tester.tap(find.byKey(const Key('newStreak')));
     await tester.pumpAndSettle();
-    expect(find.text('Times per day'), findsOneWidget);
-    expect(find.text('End date (optional)'), findsOneWidget);
+    expect(find.text('I want to focus on...'), findsOneWidget);
     await tester.enterText(find.byKey(const Key('streakName')), 'Read');
+    await _toCreateDates(tester);
+    expect(find.text('End date (optional)'), findsOneWidget);
     final endDate = await _chooseEndDate(tester);
     await _scrollToSave(tester);
     await tester.tap(find.byKey(const Key('saveStreak')));
@@ -327,7 +328,7 @@ void main() {
           ?.errorText,
       'Enter a name.',
     );
-    expect(find.text('Save'), findsOneWidget);
+    expect(find.text('Next'), findsOneWidget);
     expect(stored, isEmpty);
 
     await tester.enterText(
@@ -357,11 +358,9 @@ void main() {
     await tester.tap(find.byKey(const Key('newStreak')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('streakName')), 'Read');
-    await _scrollToSave(tester);
-    await tester.tap(find.byKey(const Key('saveStreak')));
-    await tester.pumpAndSettle();
+    await _saveNewStreak(tester);
 
-    expect(find.text('Save'), findsNothing);
+    expect(find.text('Create'), findsNothing);
     expect(find.text('Read'), findsOneWidget);
     expect(find.text('Times started 0'), findsOneWidget);
     expect(find.text('Longest run 0'), findsOneWidget);
@@ -385,13 +384,14 @@ void main() {
 
     expect(find.text('Value name (optional)'), findsOneWidget);
     expect(find.textContaining('Value you wish to track.'), findsOneWidget);
-    expect(_countButton(tester, 'No backing down!').onPressed, isNull);
 
     await tester.enterText(find.byKey(const Key('streakName')), 'Read');
     await tester.enterText(
       find.byKey(const Key('streakValueName')),
       '  pages ',
     );
+    await _nextCreate(tester);
+    expect(_countButton(tester, 'No backing down!').onPressed, isNull);
     await tester.tap(find.byTooltip('Increase times per day'));
     await tester.pump();
     expect(
@@ -415,9 +415,7 @@ void main() {
 
     await tester.tap(find.byTooltip('Increase times per day'));
     await tester.pump();
-    await _scrollToSave(tester);
-    await tester.tap(find.byKey(const Key('saveStreak')));
-    await tester.pumpAndSettle();
+    await _saveNewStreak(tester);
 
     expect(stored, hasLength(1));
     expect(stored.single.valueName, 'pages');
@@ -1129,6 +1127,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     await _openNewStreak(tester, 'Read');
+    await _toCreateDates(tester);
 
     expect(find.text('2026-03-04'), findsOneWidget);
 
@@ -1189,6 +1188,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     await _openNewStreak(tester, 'Read');
+    await _toCreateDates(tester);
     await tester.ensureVisible(find.byKey(const Key('streakStartDate')));
     await tester.tap(find.byKey(const Key('streakStartDate')));
     await tester.pumpAndSettle();
@@ -1211,6 +1211,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     await _openNewStreak(tester, 'Read');
+    await _toCreateDates(tester);
     await tester.ensureVisible(find.byKey(const Key('streakEndDate')));
     await tester.tap(find.byKey(const Key('streakEndDate')));
     await tester.pumpAndSettle();
@@ -1818,19 +1819,22 @@ Future<DateTime> _chooseEndDate(WidgetTester tester) async {
   return DateTime.utc(today.year, today.month, today.day);
 }
 
+Future<void> _nextCreate(WidgetTester tester) async {
+  FocusManager.instance.primaryFocus?.unfocus();
+  await tester.pumpAndSettle();
+  await tester.ensureVisible(find.byKey(const Key('saveStreak')));
+  await tester.tap(find.byKey(const Key('saveStreak')));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _toCreateDates(WidgetTester tester) async {
+  await _nextCreate(tester);
+  await _nextCreate(tester);
+}
+
 Future<void> _scrollToSave(WidgetTester tester) async {
   FocusManager.instance.primaryFocus?.unfocus();
   await tester.pumpAndSettle();
-  await tester.scrollUntilVisible(
-    find.byKey(const Key('saveStreak')),
-    200,
-    scrollable: find
-        .descendant(
-          of: find.byType(ListView),
-          matching: find.byType(Scrollable),
-        )
-        .first,
-  );
   await tester.ensureVisible(find.byKey(const Key('saveStreak')));
   await tester.pumpAndSettle();
 }
@@ -1859,9 +1863,15 @@ Future<void> _openNewStreak(WidgetTester tester, String name) async {
 }
 
 Future<void> _saveNewStreak(WidgetTester tester) async {
-  await _scrollToSave(tester);
-  await tester.tap(find.byKey(const Key('saveStreak')));
+  FocusManager.instance.primaryFocus?.unfocus();
   await tester.pumpAndSettle();
+  for (var step = 0; step < 3; step++) {
+    final button = find.byKey(const Key('saveStreak'));
+    if (button.evaluate().isEmpty) return;
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+  }
 }
 
 Future<List<Run>> _loadNoRuns() async => const [];
@@ -1879,10 +1889,8 @@ Finder _dialogText(String text) {
   );
 }
 
-TextButton _newStreakButton(WidgetTester tester) {
-  return tester.widget<TextButton>(
-    find.widgetWithText(TextButton, 'New streak'),
-  );
+IconButton _newStreakButton(WidgetTester tester) {
+  return tester.widget<IconButton>(find.byKey(const Key('newStreak')));
 }
 
 IconButton _countButton(WidgetTester tester, String tooltip) {

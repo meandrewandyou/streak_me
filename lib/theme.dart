@@ -120,6 +120,21 @@ ThemeData streakTheme(ThemePreference preference) {
     textButtonTheme: const TextButtonThemeData(
       style: ButtonStyle(shape: _buttonShape),
     ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: ButtonStyle(
+        backgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return light ? StreakColors.paleGreen : const Color(0x6654E0A0);
+          }
+          return Colors.transparent;
+        }),
+        foregroundColor: WidgetStatePropertyAll(type),
+        iconColor: WidgetStatePropertyAll(type),
+        side: WidgetStatePropertyAll(
+          BorderSide(color: type.withValues(alpha: 0.45)),
+        ),
+      ),
+    ),
   );
   return theme.copyWith(
     scaffoldBackgroundColor: glass,
@@ -172,6 +187,146 @@ _Pane _pane(bool light) {
     glare: Color(0x40FFFFFF),
     rim: Color(0x59FFFFFF),
   );
+}
+
+enum GlassTint { neutral, success, failure }
+
+/// A list card. The page behind the card is blurred, with the same glare and rim as a dialogue.
+class GlassCard extends StatelessWidget {
+  const GlassCard({
+    super.key,
+    required this.child,
+    this.tint = GlassTint.neutral,
+  });
+
+  final Widget child;
+  final GlassTint tint;
+
+  @override
+  Widget build(BuildContext context) {
+    final glass = _cardGlass(
+      Theme.of(context).brightness == Brightness.light,
+      tint,
+    );
+    return ClipRRect(
+      borderRadius: const BorderRadius.all(Radius.circular(16)),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: const BorderRadius.all(Radius.circular(16)),
+            border: Border.all(color: glass.rim, width: 1.25),
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [glass.glare, glass.fill, glass.fill],
+              stops: const [0.0, 0.08, 1.0],
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 4, 12),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CardGlass {
+  const _CardGlass({
+    required this.fill,
+    required this.glare,
+    required this.rim,
+  });
+
+  final Color fill;
+  final Color glare;
+  final Color rim;
+}
+
+_CardGlass _cardGlass(bool light, GlassTint tint) {
+  if (tint == GlassTint.success) {
+    return _CardGlass(
+      fill: const Color(0x3354E0A0),
+      glare: light ? const Color(0x66FFFFFF) : const Color(0x55FFFFFF),
+      rim: const Color(0x8054E0A0),
+    );
+  }
+  if (tint == GlassTint.failure) {
+    return _CardGlass(
+      fill: const Color(0x33F2556A),
+      glare: light ? const Color(0x66FFFFFF) : const Color(0x55FFFFFF),
+      rim: const Color(0x80F2556A),
+    );
+  }
+  if (light) {
+    return const _CardGlass(
+      fill: Color(0x0CFFFFFF),
+      glare: Color(0x55FFFFFF),
+      rim: Color(0x66722F37),
+    );
+  }
+  return const _CardGlass(
+    fill: Color(0x33101418),
+    glare: Color(0x66FFFFFF),
+    rim: Color(0x99FFFFFF),
+  );
+}
+
+/// A round glass control. The page behind it is blurred, like a list card.
+class GlassDisc extends StatelessWidget {
+  const GlassDisc({
+    super.key,
+    required this.buttonKey,
+    required this.tooltip,
+    required this.onPressed,
+    this.size = 88,
+  });
+
+  final Key buttonKey;
+  final String tooltip;
+  final VoidCallback? onPressed;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final light = Theme.of(context).brightness == Brightness.light;
+    final glass = _cardGlass(light, GlassTint.neutral);
+    final type = light ? StreakColors.burgundy : StreakColors.mint;
+    return ClipOval(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: glass.rim, width: 1.25),
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [glass.glare, glass.fill, glass.fill],
+              stops: const [0.0, 0.08, 1.0],
+            ),
+          ),
+          child: IconButton(
+            key: buttonKey,
+            tooltip: tooltip,
+            onPressed: onPressed,
+            iconSize: 42,
+            color: type,
+            style: IconButton.styleFrom(
+              fixedSize: Size(size, size),
+              minimumSize: Size(size, size),
+              backgroundColor: Colors.transparent,
+              foregroundColor: type,
+              disabledForegroundColor: type.withValues(alpha: 0.38),
+            ),
+            icon: const Icon(Icons.add),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// A dialogue pane. Only the page behind the pane is blurred, and the glare is a thin top edge.
