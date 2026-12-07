@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:streak_me/streak/chart_days.dart';
 import 'package:streak_me/streak/check_in.dart';
 import 'package:streak_me/streak/check_in_store.dart';
 import 'package:streak_me/streak/definition.dart';
@@ -28,6 +30,11 @@ Future<void> main() async {
   final checkIns = CheckInStore(
     File('${directory.path}$separator$_checkInsFileName'),
   );
+  try {
+    await _addChartSample(definitions, runs, checkIns);
+  } on FormatException {
+    // A corrupt store is reported by the home screen.
+  }
   runApp(
     StreakApp(
       loadDefinitions: definitions.load,
@@ -38,6 +45,72 @@ Future<void> main() async {
       saveCheckIns: checkIns.save,
     ),
   );
+}
+
+/// A finished Reading run with several logged days, including a gap.
+///
+/// Check-ins from the app are today only, so this sample is what makes the
+/// chart visible. It is written once, and left alone when it is already stored.
+Future<void> _addChartSample(
+  DefinitionStore definitions,
+  RunStore runs,
+  CheckInStore checkIns,
+) async {
+  const definitionId = 'chart-sample-definition';
+  final storedDefinitions = await definitions.load();
+  if (storedDefinitions.any((definition) => definition.id == definitionId)) {
+    return;
+  }
+
+  final created = Definition.create(
+    name: 'Reading',
+    schedule: const DailySchedule(1),
+    valueName: 'pages',
+    now: () => DateTime.utc(2026, 11, 24, 8),
+    newId: () => definitionId,
+  );
+  if (created is! DefinitionCreated) return;
+
+  const runId = 'chart-sample-run';
+  final run = Run.fromJson({
+    'id': runId,
+    'createdAt': '2026-11-24T08:00:00.000Z',
+    'updatedAt': '2026-11-29T08:00:00.000Z',
+    'definitionId': definitionId,
+    'startDate': '2026-11-24',
+    'plannedEndDate': '2026-11-29',
+    'status': 'ended',
+    'outcome': 'succeeded',
+    'endedAt': '2026-11-29T08:00:00.000Z',
+    'endedOn': '2026-11-29',
+  });
+  final start = run.startDate;
+  final logged = <CheckIn>[];
+  const samples = <(int, int, num)>[
+    (24, 0, 10),
+    (25, 0, 6),
+    (25, 1, 2),
+    (27, 0, 15),
+    (29, 0, 4),
+  ];
+  for (final (day, index, value) in samples) {
+    final result = CheckIn.log(
+      runId: runId,
+      calendarDay: DateTime.utc(2026, 11, day),
+      startDate: start,
+      valueRequired: true,
+      value: value,
+      existing: logged,
+      now: () => DateTime.utc(2026, 11, day, 8, index),
+      newId: () => 'chart-sample-$day-$index',
+    );
+    if (result is! CheckInLogged) return;
+    logged.add(result.checkIn);
+  }
+
+  await definitions.save([...storedDefinitions, created.definition]);
+  await runs.save([...(await runs.load()), run]);
+  await checkIns.save([...(await checkIns.load()), ...logged]);
 }
 
 class StreakApp extends StatelessWidget {
@@ -618,6 +691,10 @@ class _StreakHomeState extends State<_StreakHome>
         Text('Started ${_formatEndDate(run.startDate)}'),
         if (goal != null) Text('Goal ${_formatEndDate(goal)}'),
         const SizedBox(height: 16),
+        if (_trackedValueChart(definition, run) case final chart?) ...[
+          chart,
+          const SizedBox(height: 16),
+        ],
         const Text('Check-ins'),
         if (checkIns.isEmpty)
           const Text('No check-ins yet.')
@@ -634,6 +711,22 @@ class _StreakHomeState extends State<_StreakHome>
         ),
       ],
     );
+  }
+
+  Widget? _trackedValueChart(Definition definition, Run run) {
+    final valueName = definition.valueName;
+    if (valueName == null) return null;
+    final days = chartDaysForRun(run.id, _checkIns);
+    for (final day in days) {
+      if (day.total != null) {
+        return _TrackedValueChart(
+          valueName: valueName,
+          days: days,
+          checkIns: checkInsForRun(run.id, _checkIns),
+        );
+      }
+    }
+    return null;
   }
 
   Widget _stopButton(Definition definition, Run run) {
@@ -733,6 +826,10 @@ class _StreakHomeState extends State<_StreakHome>
         if (goal != null) Text('Goal ${_formatEndDate(goal)}'),
         if (endedOn != null) Text('Ended ${_formatEndDate(endedOn)}'),
         const SizedBox(height: 16),
+        if (_trackedValueChart(definition, run) case final chart?) ...[
+          chart,
+          const SizedBox(height: 16),
+        ],
         const Text('Check-ins'),
         if (checkIns.isEmpty)
           const Text('No check-ins yet.')
@@ -2567,4 +2664,453 @@ String _weekdayName(Weekday weekday) {
     Weekday.saturday => 'Saturday',
     Weekday.sunday => 'Sunday',
   };
+}
+
+const _yNameBreadth = 24.0;
+const _yTickBreadth = 36.0;
+const _xTickBreadth = 28.0;
+const _xNameBreadth = 22.0;
+const _plotHeight = 240.0;
+
+const _axisLabel = TextStyle(color: StreakColors.ink, fontSize: 13);
+const _axisTitle = TextStyle(color: StreakColors.ink, fontSize: 14);
+
+class _TrackedValueChart extends StatelessWidget {
+  const _TrackedValueChart({
+    required this.valueName,
+    required this.days,
+    required this.checkIns,
+  });
+
+  final String valueName;
+  final List<ChartDay> days;
+  final List<CheckIn> checkIns;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      key: const Key('trackedValueChart'),
+      height: _plotHeight + _xTickBreadth + _xNameBreadth,
+      child: _ChartVerticalScroll(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final plotWidth =
+                constraints.maxWidth - _yNameBreadth - _yTickBreadth;
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                LineChart(
+                  _trackedValueChartData(days, checkIns, valueName, plotWidth),
+                  duration: Duration.zero,
+                  transformationConfig: const FlTransformationConfig(
+                    scaleAxis: FlScaleAxis.horizontal,
+                    panEnabled: true,
+                    scaleEnabled: true,
+                    maxScale: 8,
+                  ),
+                ),
+                const IgnorePointer(child: CustomPaint(painter: _AxisArrows())),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// An upward arrow for the tracked value and a rightward arrow for the days.
+class _AxisArrows extends CustomPainter {
+  const _AxisArrows();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = StreakColors.ink
+      ..strokeWidth = 1.6
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final origin = Offset(
+      _yNameBreadth + _yTickBreadth,
+      size.height - _xTickBreadth - _xNameBreadth,
+    );
+    final top = Offset(origin.dx, 10);
+    final right = Offset(size.width - 2, origin.dy);
+    canvas
+      ..drawLine(origin, top, paint)
+      ..drawLine(origin, right, paint);
+    _arrow(
+      canvas,
+      tip: top,
+      left: const Offset(-5, 8),
+      right: const Offset(5, 8),
+      paint: paint,
+    );
+    _arrow(
+      canvas,
+      tip: right,
+      left: const Offset(-8, -5),
+      right: const Offset(-8, 5),
+      paint: paint,
+    );
+  }
+
+  void _arrow(
+    Canvas canvas, {
+    required Offset tip,
+    required Offset left,
+    required Offset right,
+    required Paint paint,
+  }) {
+    canvas.drawPath(
+      Path()
+        ..moveTo(tip.dx + left.dx, tip.dy + left.dy)
+        ..lineTo(tip.dx, tip.dy)
+        ..lineTo(tip.dx + right.dx, tip.dy + right.dy),
+      paint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _AxisArrows oldDelegate) => false;
+}
+
+/// Forwards a one-finger vertical drag to the detail list.
+///
+/// The chart accepts its own scale gesture for pinch and pan, so that drag
+/// would never reach the list. A second finger, or a horizontal drag, stays
+/// with the chart.
+class _ChartVerticalScroll extends StatefulWidget {
+  const _ChartVerticalScroll({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_ChartVerticalScroll> createState() => _ChartVerticalScrollState();
+}
+
+class _ChartVerticalScrollState extends State<_ChartVerticalScroll> {
+  final _pointers = <int>{};
+  int? _leader;
+  Offset? _origin;
+  var _vertical = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      onPointerDown: _down,
+      onPointerMove: _move,
+      onPointerUp: _end,
+      onPointerCancel: _end,
+      child: widget.child,
+    );
+  }
+
+  void _down(PointerDownEvent event) {
+    _pointers.add(event.pointer);
+    if (_pointers.length == 1) {
+      _leader = event.pointer;
+      _origin = event.position;
+      _vertical = false;
+      return;
+    }
+    _vertical = false;
+  }
+
+  void _move(PointerMoveEvent event) {
+    if (_pointers.length != 1 || event.pointer != _leader) return;
+    final origin = _origin;
+    if (origin == null) return;
+    if (!_vertical) {
+      final moved = event.position - origin;
+      if (moved.distance < 18 || moved.dy.abs() <= moved.dx.abs()) return;
+      _vertical = true;
+    }
+    final position = Scrollable.maybeOf(context)?.position;
+    if (position == null || !position.hasContentDimensions) return;
+    final next = (position.pixels - event.delta.dy).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    position.jumpTo(next.toDouble());
+  }
+
+  void _end(PointerEvent event) {
+    _pointers.remove(event.pointer);
+    if (_pointers.isNotEmpty) return;
+    _leader = null;
+    _origin = null;
+    _vertical = false;
+  }
+}
+
+LineChartData _trackedValueChartData(
+  List<ChartDay> days,
+  List<CheckIn> checkIns,
+  String valueName,
+  double plotWidth,
+) {
+  final scale = _chartYScale(days);
+  final last = (days.length - 1).toDouble();
+  final labeled = _labeledDayIndexes(days, plotWidth);
+  return LineChartData(
+    minX: -0.45,
+    maxX: last + 0.45,
+    minY: scale.$1,
+    maxY: scale.$2,
+    backgroundColor: StreakColors.paper,
+    gridData: const FlGridData(show: false),
+    borderData: FlBorderData(show: false),
+    lineTouchData: LineTouchData(
+      touchSpotThreshold: 18,
+      distanceCalculator: (touch, spot) => (touch - spot).distance,
+      getTouchedSpotIndicator: (bar, indexes) => [
+        for (final _ in indexes)
+          TouchedSpotIndicatorData(
+            const FlLine(color: Color(0x00000000), strokeWidth: 0),
+            FlDotData(
+              getDotPainter: (spot, percent, bar, index) => FlDotCirclePainter(
+                radius: 6,
+                color: StreakColors.ink,
+                strokeWidth: 0,
+              ),
+            ),
+          ),
+      ],
+      touchTooltipData: LineTouchTooltipData(
+        tooltipBorderRadius: const BorderRadius.all(Radius.circular(12)),
+        tooltipBorder: const BorderSide(color: StreakColors.ink),
+        tooltipPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        maxContentWidth: 200,
+        fitInsideHorizontally: true,
+        fitInsideVertically: true,
+        getTooltipColor: (spot) => StreakColors.paper,
+        getTooltipItems: (spots) => [
+          for (final spot in spots)
+            LineTooltipItem(
+              _chartTooltipText(days, checkIns, valueName, spot.x),
+              const TextStyle(color: StreakColors.ink, fontSize: 13),
+              textAlign: TextAlign.start,
+            ),
+        ],
+      ),
+    ),
+    clipData: const FlClipData.all(),
+    titlesData: FlTitlesData(
+      topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+      rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+      leftTitles: AxisTitles(
+        axisNameWidget: Text('($valueName)', style: _axisTitle),
+        axisNameSize: _yNameBreadth,
+        sideTitles: SideTitles(
+          showTitles: true,
+          reservedSize: _yTickBreadth,
+          interval: scale.$3,
+          getTitlesWidget: (value, meta) => Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Text(_chartAxisNumber(value), style: _axisLabel),
+          ),
+        ),
+      ),
+      bottomTitles: AxisTitles(
+        axisNameWidget: _daysAxisName(plotWidth),
+        axisNameSize: _xNameBreadth,
+        sideTitles: SideTitles(
+          showTitles: true,
+          reservedSize: _xTickBreadth,
+          interval: 1,
+          minIncluded: false,
+          maxIncluded: false,
+          getTitlesWidget: (value, meta) =>
+              _chartDayTitle(days, labeled, value),
+        ),
+      ),
+    ),
+    lineBarsData: [
+      LineChartBarData(
+        spots: [
+          for (var index = 0; index < days.length; index++)
+            if (days[index].total != null)
+              FlSpot(index.toDouble(), days[index].total!.toDouble()),
+        ],
+        color: StreakColors.ink,
+        barWidth: 2.5,
+        isStrokeCapRound: true,
+        isStrokeJoinRound: true,
+        belowBarData: BarAreaData(show: false),
+        dotData: FlDotData(
+          getDotPainter: (spot, percent, bar, index) => FlDotCirclePainter(
+            radius: 4.5,
+            color: StreakColors.ink,
+            strokeWidth: 0,
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
+String _chartTooltipText(
+  List<ChartDay> days,
+  List<CheckIn> checkIns,
+  String valueName,
+  double spotX,
+) {
+  final index = spotX.round();
+  if (index < 0 || index >= days.length) return '';
+  final day = days[index];
+  final logged = [
+    for (final checkIn in checkIns)
+      if (checkIn.value != null &&
+          _sameCalendarDay(checkIn.calendarDay, day.day))
+        checkIn,
+  ]..sort((a, b) => a.indexWithinDay.compareTo(b.indexWithinDay));
+  final lines = <String>[_formatEndDate(day.day)];
+  for (final checkIn in logged) {
+    lines.add('${_chartAxisNumber(checkIn.value!.toDouble())} $valueName');
+  }
+  final total = day.total;
+  if (logged.length > 1 && total != null) {
+    lines.add('Total ${_chartAxisNumber(total.toDouble())} $valueName');
+  }
+  return lines.join('\n');
+}
+
+/// Lowest tick, highest tick, and the step between them.
+(double, double, double) _chartYScale(List<ChartDay> days) {
+  double? low;
+  double? high;
+  for (final day in days) {
+    final total = day.total;
+    if (total == null) continue;
+    final value = total.toDouble();
+    low = low == null || value < low ? value : low;
+    high = high == null || value > high ? value : high;
+  }
+  var min = low ?? 0;
+  var max = high ?? 0;
+  if (min > 0) min = 0;
+  if (max < 0) max = 0;
+  if (min == max) {
+    max = min + 1;
+  }
+  final step = _niceStep(max - min);
+  var niceMin = (min / step).floor() * step;
+  var niceMax = (max / step).ceil() * step;
+  if ((high ?? min) >= niceMax) niceMax += step;
+  if ((low ?? max) <= niceMin && niceMin != 0) niceMin -= step;
+  if (niceMax == niceMin) niceMax = niceMin + step;
+  return (niceMin, niceMax, step);
+}
+
+double _niceStep(double span) {
+  final raw = span / 4;
+  if (raw <= 0) return 1;
+  var magnitude = 1.0;
+  if (raw < 1) {
+    while (magnitude > raw) {
+      magnitude /= 10;
+    }
+  } else {
+    while (magnitude * 10 <= raw) {
+      magnitude *= 10;
+    }
+  }
+  final residual = raw / magnitude;
+  final nice = residual <= 1
+      ? 1
+      : residual <= 2
+      ? 2
+      : residual <= 5
+      ? 5
+      : 10;
+  return nice * magnitude;
+}
+
+/// Sits in the left margin, under the value axis, so it never covers a date.
+Widget _daysAxisName(double plotWidth) {
+  final width = plotWidth.isFinite
+      ? plotWidth + _yNameBreadth + _yTickBreadth
+      : null;
+  return SizedBox(
+    width: width,
+    height: _xNameBreadth,
+    child: const Align(
+      alignment: Alignment.center,
+      child: Text('(Days)', style: _axisTitle),
+    ),
+  );
+}
+
+Set<int> _labeledDayIndexes(List<ChartDay> days, double plotWidth) {
+  final count = days.length;
+  if (count <= 1) return {0};
+  final labelWidth = _widestDayLabel(days) + 8;
+  final width = plotWidth.isFinite && plotWidth > 0 ? plotWidth : labelWidth;
+  final gap = width / (count - 1 + 0.9);
+  if (gap >= labelWidth) {
+    return {for (var index = 0; index < count; index++) index};
+  }
+  final step = (labelWidth / gap).ceil().clamp(1, count);
+  final labeled = <int>[];
+  for (var index = 0; index < count; index += step) {
+    labeled.add(index);
+  }
+  if (labeled.last != count - 1) {
+    if (count - 1 - labeled.last < step) {
+      labeled[labeled.length - 1] = count - 1;
+    } else {
+      labeled.add(count - 1);
+    }
+  }
+  return labeled.toSet();
+}
+
+double _widestDayLabel(List<ChartDay> days) {
+  var widest = 0.0;
+  for (final day in days) {
+    final painter = TextPainter(
+      text: TextSpan(text: _shortDay(day.day), style: _axisLabel),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    if (painter.width > widest) widest = painter.width;
+  }
+  return widest;
+}
+
+Widget _chartDayTitle(List<ChartDay> days, Set<int> labeled, double value) {
+  final index = value.round();
+  if ((value - index).abs() > 0.05 || !labeled.contains(index)) {
+    return const SizedBox.shrink();
+  }
+  if (index < 0 || index >= days.length) return const SizedBox.shrink();
+  return Padding(
+    padding: const EdgeInsets.only(top: 6),
+    child: Text(_shortDay(days[index].day), style: _axisLabel),
+  );
+}
+
+const _shortMonths = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+String _shortDay(DateTime day) => '${_shortMonths[day.month - 1]} ${day.day}';
+
+String _chartAxisNumber(double value) {
+  final nearest = value.roundToDouble();
+  if ((value - nearest).abs() < 0.001) return nearest.toInt().toString();
+  return value.toStringAsFixed(1);
 }
