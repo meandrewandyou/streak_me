@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
@@ -30,26 +28,8 @@ final class LocalStreakNotifications {
     tz.setLocalLocation(tz.getLocation(local.identifier));
 
     const android = AndroidInitializationSettings('@mipmap/ic_launcher');
-    final darwin = DarwinInitializationSettings(
-      requestAlertPermission: false,
-      requestSoundPermission: false,
-      requestBadgePermission: false,
-      notificationCategories: [
-        DarwinNotificationCategory(
-          'streak_question',
-          actions: [
-            DarwinNotificationAction.plain(
-              'yes',
-              'Yes',
-              options: {DarwinNotificationActionOption.foreground},
-            ),
-            DarwinNotificationAction.plain('not_yet', 'Not yet'),
-          ],
-        ),
-      ],
-    );
     final initialized = await _plugin.initialize(
-      settings: InitializationSettings(android: android, iOS: darwin),
+      settings: const InitializationSettings(android: android),
       onDidReceiveNotificationResponse: (response) {
         _onTap?.call(response.actionId, response.payload);
       },
@@ -115,11 +95,10 @@ final class LocalStreakNotifications {
       final run = runsById[question.runId];
       final definition = run == null ? null : definitionsById[run.definitionId];
       final name = definition?.name ?? 'Streak';
-      final message = questionMessage(name);
       await _plugin.zonedSchedule(
         id: id,
         title: name,
-        body: Platform.isAndroid ? questionMessageHtml(name) : message,
+        body: questionMessageHtml(name),
         scheduledDate: _local(
           question.day.year,
           question.day.month,
@@ -163,16 +142,8 @@ final class LocalStreakNotifications {
         .resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin
         >();
-    if (android != null) return android.areNotificationsEnabled();
-    final ios = _plugin
-        .resolvePlatformSpecificImplementation<
-          IOSFlutterLocalNotificationsPlugin
-        >();
-    if (ios != null) {
-      final options = await ios.checkPermissions();
-      return options?.isEnabled;
-    }
-    return null;
+    if (android == null) return null;
+    return android.areNotificationsEnabled();
   }
 
   /// Asks for notification permission only. Scheduling asks for exact alarms.
@@ -181,19 +152,9 @@ final class LocalStreakNotifications {
         .resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin
         >();
-    if (android != null) {
-      final granted = await android.requestNotificationsPermission();
-      return granted != false;
-    }
-    final ios = _plugin
-        .resolvePlatformSpecificImplementation<
-          IOSFlutterLocalNotificationsPlugin
-        >();
-    if (ios != null) {
-      final granted = await ios.requestPermissions(alert: true, sound: true);
-      return granted ?? false;
-    }
-    return false;
+    if (android == null) return false;
+    final granted = await android.requestNotificationsPermission();
+    return granted != false;
   }
 
   /// Opens this app's notification settings. False when the screen does not open.
@@ -235,13 +196,6 @@ NotificationDetails _questionDetails(String htmlMessage) {
         AndroidNotificationAction('not_yet', 'Not yet'),
       ],
     ),
-    iOS: DarwinNotificationDetails(
-      categoryIdentifier: 'streak_question',
-      presentAlert: true,
-      presentBanner: true,
-      presentList: true,
-      presentSound: true,
-    ),
   );
 }
 
@@ -253,12 +207,6 @@ NotificationDetails _sleepDetails() {
       channelDescription: 'Check-in questions and sleep reminders',
       importance: Importance.max,
       priority: Priority.high,
-    ),
-    iOS: DarwinNotificationDetails(
-      presentAlert: true,
-      presentBanner: true,
-      presentList: true,
-      presentSound: true,
     ),
   );
 }

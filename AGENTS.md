@@ -8,7 +8,7 @@ attribution.
 
 ## What this is
 
-streak_me is a Flutter app for Android and iOS. Streakme is a local-first
+streak_me is a Flutter app for Android. Streakme is a local-first
 streak tracker: people define personal streaks, run them, and look back at how
 those runs went. The app code is still the Flutter counter scaffold.
 
@@ -36,7 +36,7 @@ and installed dependencies before adding machinery.
 
 - Dart SDK `^3.14.0`. Package manager is Flutter pub. `pubspec.lock` is committed.
 - UI uses the `material_ui` package and `MaterialApp`. Entry point: `lib/main.dart`.
-- App code lives in `lib/`. Tests live in `test/` and mirror `lib/`. Platform runners stay in `android/`, `ios/`, `linux/`, `macos/`, `web/`, and `windows/`.
+- App code lives in `lib/`. Tests live in `test/` and mirror `lib/`. The only platform runner is `android/`.
 - Names: snake_case files, PascalCase types, lowerCamelCase members and constants.
 - Prefer `StatelessWidget` and `StatefulWidget`. Do not add a state-management or storage package until a feature needs it.
 - Analyzer: `flutter analyze`, using `package:flutter_lints/flutter.yaml`. Format with `dart format .`.
@@ -50,9 +50,6 @@ and installed dependencies before adding machinery.
 - Format: `dart format .`
 - Test: `flutter test`
 - Android build: `flutter build apk`
-- iOS build: `flutter build ios`
-
-Web, Linux, macOS, and Windows builds use `flutter build <target>`.
 
 ## Testing
 
