@@ -10,6 +10,9 @@ abstract final class StreakColors {
   /// Near-white sheet. A little of the desktop remains, without turning grey.
   static const lightGlass = Color(0xF7FFFFFF);
 
+  /// Soft black sheet, with the same slight transparency as [lightGlass].
+  static const darkSheet = Color(0xF7101418);
+
   /// Soft black at 40%.
   static const darkGlass = Color(0x66101418);
   static const burgundy = Color(0xFF722F37);
@@ -77,8 +80,10 @@ ThemeData streakTheme(ThemePreference preference) {
       shape: pane.shape,
     ),
     datePickerTheme: DatePickerThemeData(
-      backgroundColor: pane.fill,
-      headerBackgroundColor: pane.fill,
+      backgroundColor: light ? StreakColors.lightGlass : StreakColors.darkSheet,
+      headerBackgroundColor: light
+          ? StreakColors.lightGlass
+          : StreakColors.darkSheet,
       headerForegroundColor: type,
       elevation: 0,
       surfaceTintColor: Colors.transparent,
@@ -191,16 +196,20 @@ _Pane _pane(bool light) {
 
 enum GlassTint { neutral, success, failure }
 
-/// A list card. The page behind the card is blurred, with the same glare and rim as a dialogue.
+/// A glass pane. The page behind it is blurred, with the same glare and rim as a dialogue.
 class GlassCard extends StatelessWidget {
   const GlassCard({
     super.key,
     required this.child,
     this.tint = GlassTint.neutral,
+    this.padding = const EdgeInsets.fromLTRB(16, 12, 4, 12),
   });
 
   final Widget child;
   final GlassTint tint;
+
+  /// Inset around [child]. List cards keep the default so their actions stay put.
+  final EdgeInsetsGeometry padding;
 
   @override
   Widget build(BuildContext context) {
@@ -223,10 +232,7 @@ class GlassCard extends StatelessWidget {
               stops: const [0.0, 0.08, 1.0],
             ),
           ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 4, 12),
-            child: child,
-          ),
+          child: Padding(padding: padding, child: child),
         ),
       ),
     );

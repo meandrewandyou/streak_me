@@ -1732,6 +1732,16 @@ void main() {
 
     expect(checkIns, hasLength(1));
     expect(find.text('Kind: Open'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('2026-03-04: 30 pages'),
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const Key('runDetailList')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
     expect(find.text('2026-03-04: 30 pages'), findsOneWidget);
     expect(find.text('No check-ins yet.'), findsNothing);
   });

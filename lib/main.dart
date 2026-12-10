@@ -457,9 +457,10 @@ class _StreakHomeState extends State<_StreakHome>
           builder: (context) => GlassAlert(
             content: const Text('Preferences could not be read.'),
             actions: [
-              TextButton(
+              _leaveIcon(
+                context,
+                back: false,
                 onPressed: () => Navigator.of(context).pop(),
-                child: const Text('Close'),
               ),
             ],
           ),
@@ -1142,42 +1143,53 @@ class _StreakHomeState extends State<_StreakHome>
   Widget _runDetail(Definition definition, Run run) {
     final goal = run.plannedEndDate ?? definition.endDate;
     final checkIns = checkInsForRun(run.id, _checkIns);
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-      children: [
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton(
+    return _detailPane(
+      child: ListView(
+        key: const Key('runDetailList'),
+        children: [
+          _detailBack(
             key: const Key('closeRunDetail'),
             onPressed: () => setState(() => _openRunId = null),
-            child: const Text('Back'),
           ),
-        ),
-        _nameRow(definition.name, run.extensionCount),
-        Text(_describeSchedule(definition.schedule)),
-        Text('Kind: ${_kindWord(runKind(run, definition))}'),
-        Text('Started ${_formatEndDate(run.startDate)}'),
-        if (goal != null) Text('Goal ${_formatEndDate(goal)}'),
-        const SizedBox(height: 16),
-        if (_trackedValueChart(definition, run) case final chart?) ...[
-          chart,
+          _nameRow(definition.name, run.extensionCount),
+          Text(_describeSchedule(definition.schedule)),
+          Text('Kind: ${_kindWord(runKind(run, definition))}'),
+          Text('Started ${_formatEndDate(run.startDate)}'),
+          if (goal != null) Text('Goal ${_formatEndDate(goal)}'),
           const SizedBox(height: 16),
+          if (_trackedValueChart(definition, run) case final chart?) ...[
+            chart,
+            const SizedBox(height: 16),
+          ],
+          const Text('Check-ins'),
+          if (checkIns.isEmpty)
+            const Text('No check-ins yet.')
+          else
+            for (final checkIn in checkIns)
+              Text(_checkInLine(checkIn, definition.valueName)),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: _checkInButton(definition, run),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: _stopButton(definition, run),
+          ),
         ],
-        const Text('Check-ins'),
-        if (checkIns.isEmpty)
-          const Text('No check-ins yet.')
-        else
-          for (final checkIn in checkIns)
-            Text(_checkInLine(checkIn, definition.valueName)),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: _checkInButton(definition, run),
-        ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: _stopButton(definition, run),
-        ),
-      ],
+      ),
+    );
+  }
+
+  Widget _detailBack({required Key key, required VoidCallback onPressed}) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: IconButton(
+        key: key,
+        tooltip: 'Back',
+        onPressed: onPressed,
+        color: Theme.of(context).colorScheme.onSurface,
+        icon: const Icon(Icons.arrow_back),
+      ),
     );
   }
 
@@ -1290,36 +1302,39 @@ class _StreakHomeState extends State<_StreakHome>
     final goal = run.plannedEndDate ?? definition.endDate;
     final endedOn = run.endedOn;
     final checkIns = checkInsForRun(run.id, _checkIns);
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-      children: [
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton(
+    return _detailPane(
+      tint: switch (run.outcome) {
+        RunOutcome.succeeded => GlassTint.success,
+        RunOutcome.failed => GlassTint.failure,
+        _ => GlassTint.neutral,
+      },
+      child: ListView(
+        key: const Key('runDetailList'),
+        children: [
+          _detailBack(
             key: const Key('closeFinishedDetail'),
             onPressed: () => setState(() => _openFinishedRunId = null),
-            child: const Text('Back'),
           ),
-        ),
-        _nameRow(definition.name, _finishedCopies(run)),
-        _finishedOutcome(run),
-        Text(_describeSchedule(definition.schedule)),
-        Text('Kind: ${_kindWord(runKind(run, definition))}'),
-        Text('Started ${_formatEndDate(run.startDate)}'),
-        if (goal != null) Text('Goal ${_formatEndDate(goal)}'),
-        if (endedOn != null) Text('Ended ${_formatEndDate(endedOn)}'),
-        const SizedBox(height: 16),
-        if (_trackedValueChart(definition, run) case final chart?) ...[
-          chart,
+          _nameRow(definition.name, _finishedCopies(run)),
+          _finishedOutcome(run),
+          Text(_describeSchedule(definition.schedule)),
+          Text('Kind: ${_kindWord(runKind(run, definition))}'),
+          Text('Started ${_formatEndDate(run.startDate)}'),
+          if (goal != null) Text('Goal ${_formatEndDate(goal)}'),
+          if (endedOn != null) Text('Ended ${_formatEndDate(endedOn)}'),
           const SizedBox(height: 16),
+          if (_trackedValueChart(definition, run) case final chart?) ...[
+            chart,
+            const SizedBox(height: 16),
+          ],
+          const Text('Check-ins'),
+          if (checkIns.isEmpty)
+            const Text('No check-ins yet.')
+          else
+            for (final checkIn in checkIns)
+              Text(_checkInLine(checkIn, definition.valueName)),
         ],
-        const Text('Check-ins'),
-        if (checkIns.isEmpty)
-          const Text('No check-ins yet.')
-        else
-          for (final checkIn in checkIns)
-            Text(_checkInLine(checkIn, definition.valueName)),
-      ],
+      ),
     );
   }
 
@@ -1892,7 +1907,9 @@ class _StreakFormState extends State<_StreakForm> {
         ),
       ),
       actions: [
-        TextButton(
+        _leaveIcon(
+          context,
+          back: _step != 0,
           onPressed: _saving
               ? null
               : () {
@@ -1902,7 +1919,6 @@ class _StreakFormState extends State<_StreakForm> {
                     setState(() => _step -= 1);
                   }
                 },
-          child: Text(_step == 0 ? 'Close' : 'Back'),
         ),
         FilledButton(
           key: const Key('saveStreak'),
@@ -1936,6 +1952,34 @@ class _StreakFormState extends State<_StreakForm> {
       ],
     );
   }
+}
+
+Widget _leaveIcon(
+  BuildContext context, {
+  required bool back,
+  required VoidCallback? onPressed,
+}) {
+  final type = Theme.of(context).colorScheme.onSurface;
+  return IconButton(
+    tooltip: back ? 'Back' : 'Close',
+    onPressed: onPressed,
+    style: IconButton.styleFrom(
+      foregroundColor: type,
+      disabledForegroundColor: type.withValues(alpha: 0.38),
+    ),
+    icon: Icon(back ? Icons.arrow_back : Icons.close),
+  );
+}
+
+Widget _detailPane({
+  required Widget child,
+  GlassTint tint = GlassTint.neutral,
+  EdgeInsetsGeometry padding = const EdgeInsets.fromLTRB(8, 4, 16, 16),
+}) {
+  return Padding(
+    padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+    child: GlassCard(tint: tint, padding: padding, child: child),
+  );
 }
 
 class _EditStreakForm extends StatefulWidget {
@@ -2180,72 +2224,74 @@ class _EditStreakFormState extends State<_EditStreakForm> {
     final count = _count;
     return Scaffold(
       appBar: AppBar(title: const Text('Edit streak')),
-      body: ListView(
+      body: _detailPane(
         padding: const EdgeInsets.all(16),
-        children: [
-          TextField(
-            key: const Key('editStreakName'),
-            controller: _name,
-            focusNode: _nameFocus,
-            decoration: InputDecoration(
-              labelText: 'I want to focus on...',
-              errorText: _nameError,
+        child: ListView(
+          children: [
+            TextField(
+              key: const Key('editStreakName'),
+              controller: _name,
+              focusNode: _nameFocus,
+              decoration: InputDecoration(
+                labelText: 'I want to focus on...',
+                errorText: _nameError,
+              ),
             ),
-          ),
-          const SizedBox(height: 16),
-          const Text('Schedule'),
-          const SizedBox(height: 8),
-          if (locked) ...[
-            Text(_describeSchedule(schedule)),
+            const SizedBox(height: 16),
+            const Text('Schedule'),
             const SizedBox(height: 8),
-            const Text("The schedule can't change while a run is active."),
-          ] else
-            Text(_shapeWords(schedule)),
-          if (showCount && count != null) ...[
-            const SizedBox(height: 16),
-            _countEditor(
-              controller: count,
-              fieldKey: const Key('editStreakCount'),
-              label: schedule is DailySchedule
-                  ? 'Times per day'
-                  : 'Times per week',
-              errorText: _countError,
-              floor: _floorFor(null),
-              onEdited: () => setState(() => _countError = null),
-            ),
-          ],
-          if (!locked && schedule is WeeklySpecificDaysSchedule) ...[
-            const SizedBox(height: 16),
-            const Text('Days'),
-            for (final weekday in Weekday.values) _dayRow(weekday),
-            if (_daysError != null)
+            if (locked) ...[
+              Text(_describeSchedule(schedule)),
+              const SizedBox(height: 8),
+              const Text("The schedule can't change while a run is active."),
+            ] else
+              Text(_shapeWords(schedule)),
+            if (showCount && count != null) ...[
+              const SizedBox(height: 16),
+              _countEditor(
+                controller: count,
+                fieldKey: const Key('editStreakCount'),
+                label: schedule is DailySchedule
+                    ? 'Times per day'
+                    : 'Times per week',
+                errorText: _countError,
+                floor: _floorFor(null),
+                onEdited: () => setState(() => _countError = null),
+              ),
+            ],
+            if (!locked && schedule is WeeklySpecificDaysSchedule) ...[
+              const SizedBox(height: 16),
+              const Text('Days'),
+              for (final weekday in Weekday.values) _dayRow(weekday),
+              if (_daysError != null)
+                Text(
+                  _daysError!,
+                  style: const TextStyle(color: StreakColors.paleOrange),
+                ),
+            ],
+            if (definition.endDate != null) ...[
+              const SizedBox(height: 16),
+              Text('Ends ${_formatEndDate(definition.endDate!)}'),
+            ],
+            if (definition.valueName != null) ...[
+              const SizedBox(height: 16),
+              Text(definition.valueName!),
+            ],
+            if (_saveError != null) ...[
+              const SizedBox(height: 16),
               Text(
-                _daysError!,
+                _saveError!,
                 style: const TextStyle(color: StreakColors.paleOrange),
               ),
-          ],
-          if (definition.endDate != null) ...[
-            const SizedBox(height: 16),
-            Text('Ends ${_formatEndDate(definition.endDate!)}'),
-          ],
-          if (definition.valueName != null) ...[
-            const SizedBox(height: 16),
-            Text(definition.valueName!),
-          ],
-          if (_saveError != null) ...[
-            const SizedBox(height: 16),
-            Text(
-              _saveError!,
-              style: const TextStyle(color: StreakColors.paleOrange),
+            ],
+            const SizedBox(height: 24),
+            FilledButton(
+              key: const Key('saveStreakEdit'),
+              onPressed: _saving ? null : _submit,
+              child: const Text('Save'),
             ),
           ],
-          const SizedBox(height: 24),
-          FilledButton(
-            key: const Key('saveStreakEdit'),
-            onPressed: _saving ? null : _submit,
-            child: const Text('Save'),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -2389,62 +2435,64 @@ class _StartRunFormState extends State<_StartRunForm> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Start')),
-      body: ListView(
+      body: _detailPane(
         padding: const EdgeInsets.all(16),
-        children: [
-          Text(widget.definition.name),
-          const SizedBox(height: 16),
-          TextField(
-            key: const Key('startDate'),
-            controller: _startDate,
-            readOnly: true,
-            showCursor: false,
-            enableInteractiveSelection: false,
-            onTap: _pickStartDate,
-            decoration: InputDecoration(
-              labelText: 'Start date',
-              hintText: 'Select a date',
-              errorText: _dateError,
-              suffixIcon: IconButton(
-                tooltip: 'Choose start date',
-                onPressed: _pickStartDate,
-                icon: const Icon(Icons.calendar_today),
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            key: const Key('notificationTime'),
-            controller: _notificationTime,
-            readOnly: true,
-            showCursor: false,
-            enableInteractiveSelection: false,
-            onTap: _pickNotificationTime,
-            decoration: InputDecoration(
-              labelText: 'Notification time',
-              helperText: "Optional. This works only if you let this app send notifications. Still a good idea, so you don't miss a check-in by accident.",
-              helperMaxLines: 4,
-              suffixIcon: IconButton(
-                tooltip: 'Choose notification time',
-                onPressed: _pickNotificationTime,
-                icon: const Icon(Icons.schedule),
-              ),
-            ),
-          ),
-          if (_saveError != null) ...[
+        child: ListView(
+          children: [
+            Text(widget.definition.name),
             const SizedBox(height: 16),
-            Text(
-              _saveError!,
-              style: const TextStyle(color: StreakColors.paleOrange),
+            TextField(
+              key: const Key('startDate'),
+              controller: _startDate,
+              readOnly: true,
+              showCursor: false,
+              enableInteractiveSelection: false,
+              onTap: _pickStartDate,
+              decoration: InputDecoration(
+                labelText: 'Start date',
+                hintText: 'Select a date',
+                errorText: _dateError,
+                suffixIcon: IconButton(
+                  tooltip: 'Choose start date',
+                  onPressed: _pickStartDate,
+                  icon: const Icon(Icons.calendar_today),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              key: const Key('notificationTime'),
+              controller: _notificationTime,
+              readOnly: true,
+              showCursor: false,
+              enableInteractiveSelection: false,
+              onTap: _pickNotificationTime,
+              decoration: InputDecoration(
+                labelText: 'Notification time',
+                helperText: "Optional. This works only if you let this app send notifications. Still a good idea, so you don't miss a check-in by accident.",
+                helperMaxLines: 4,
+                suffixIcon: IconButton(
+                  tooltip: 'Choose notification time',
+                  onPressed: _pickNotificationTime,
+                  icon: const Icon(Icons.schedule),
+                ),
+              ),
+            ),
+            if (_saveError != null) ...[
+              const SizedBox(height: 16),
+              Text(
+                _saveError!,
+                style: const TextStyle(color: StreakColors.paleOrange),
+              ),
+            ],
+            const SizedBox(height: 24),
+            FilledButton(
+              key: const Key('saveRun'),
+              onPressed: _saving ? null : _submit,
+              child: const Text('Save'),
             ),
           ],
-          const SizedBox(height: 24),
-          FilledButton(
-            key: const Key('saveRun'),
-            onPressed: _saving ? null : _submit,
-            child: const Text('Save'),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -3448,9 +3496,10 @@ class _PreferencesDialogueState extends State<_PreferencesDialogue>
       ),
       actions: [
         if (!widget.firstRun)
-          TextButton(
+          _leaveIcon(
+            context,
+            back: false,
             onPressed: _saving ? null : () => Navigator.of(context).pop(),
-            child: const Text('Close'),
           ),
         TextButton(
           onPressed: _saving ? null : _save,

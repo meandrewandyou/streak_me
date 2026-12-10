@@ -14,6 +14,13 @@ void main() {
     expect(dark.scaffoldBackgroundColor, const Color(0x66101418));
     expect(light.dialogTheme.backgroundColor, const Color(0x20FFFFFF));
     expect(dark.dialogTheme.backgroundColor, const Color(0xB3101418));
+    expect(light.datePickerTheme.backgroundColor, const Color(0xF7FFFFFF));
+    expect(dark.datePickerTheme.backgroundColor, const Color(0xF7101418));
+    expect(
+      light.datePickerTheme.headerBackgroundColor,
+      const Color(0xF7FFFFFF),
+    );
+    expect(dark.datePickerTheme.headerBackgroundColor, const Color(0xF7101418));
     expect(light.dialogTheme.barrierColor, const Color(0x00000000));
     expect(light.textTheme.bodyMedium?.fontSize, 16);
     expect(light.textTheme.bodyMedium?.fontWeight, FontWeight.w600);
