@@ -12,6 +12,7 @@ final class CheckIn {
     required this.indexWithinDay,
     required this.loggedAt,
     this.value,
+    this.photo,
   });
 
   final String id;
@@ -26,6 +27,29 @@ final class CheckIn {
 
   /// Finite tracked number. Absent when this check-in is Done.
   final num? value;
+
+  /// Relative path of the compact JPEG. Absent when this check-in has no photo.
+  final String? photo;
+
+  /// A copy that keeps every field and records [relativePath].
+  ///
+  /// [relativePath] must be a stored check-in photo path. [updatedAt] stays
+  /// the same because the photo is part of the first save.
+  CheckIn withPhoto(String relativePath) {
+    if (!isCheckInPhotoPath(relativePath)) {
+      throw const FormatException('photo must be a check-in photo path');
+    }
+    return CheckIn._(
+      id: id,
+      updatedAt: updatedAt,
+      runId: runId,
+      calendarDay: calendarDay,
+      indexWithinDay: indexWithinDay,
+      loggedAt: loggedAt,
+      value: value,
+      photo: relativePath,
+    );
+  }
 
   /// Validates and stamps one check-in.
   ///
@@ -97,6 +121,7 @@ final class CheckIn {
       value: map.containsKey('value')
           ? _requiredFiniteValue(map['value'])
           : null,
+      photo: map.containsKey('photo') ? _requiredPhoto(map['photo']) : null,
     );
   }
 
@@ -109,6 +134,7 @@ final class CheckIn {
       'indexWithinDay': indexWithinDay,
       'loggedAt': loggedAt.toUtc().toIso8601String(),
       if (value != null) 'value': value,
+      if (photo != null) 'photo': photo,
     };
   }
 
@@ -121,7 +147,8 @@ final class CheckIn {
       other.calendarDay == calendarDay &&
       other.indexWithinDay == indexWithinDay &&
       other.loggedAt == loggedAt &&
-      other.value == value;
+      other.value == value &&
+      other.photo == photo;
 
   @override
   int get hashCode => Object.hash(
@@ -132,8 +159,15 @@ final class CheckIn {
     indexWithinDay,
     loggedAt,
     value,
+    photo,
   );
 }
+
+/// One path segment allowed in a stored check-in photo path.
+bool isCheckInPhotoSegment(String value) => _photoSegment.hasMatch(value);
+
+/// A relative `check-in-photos/<definition id>/<check-in id>.<extension>` path.
+bool isCheckInPhotoPath(String value) => _photoPath.hasMatch(value);
 
 /// The check-ins of [runId], newest day first, and the latest index first
 /// within a day. [checkIns] is left unchanged.
@@ -288,6 +322,13 @@ int _requiredIndex(Object? value) {
   return value;
 }
 
+String _requiredPhoto(Object? value) {
+  if (value is! String || !isCheckInPhotoPath(value)) {
+    throw const FormatException('photo must be a check-in photo path');
+  }
+  return value;
+}
+
 num _requiredFiniteValue(Object? value) {
   if (value is int) return value;
   if (value is double && value.isFinite) {
@@ -317,3 +358,11 @@ String _newCheckInId() {
 }
 
 final _datePattern = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$');
+
+const _photoSegmentSource = '[A-Za-z0-9][A-Za-z0-9_-]*';
+
+final _photoSegment = RegExp('^$_photoSegmentSource\$');
+
+final _photoPath = RegExp(
+  '^check-in-photos/$_photoSegmentSource/$_photoSegmentSource\\.[a-z0-9]+\$',
+);

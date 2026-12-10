@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:fl_chart/fl_chart.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:streak_me/streak/chart_days.dart';
+import 'package:streak_me/streak/check_in_photo.dart';
 import 'package:streak_me/streak/check_in.dart';
 import 'package:streak_me/streak/check_in_store.dart';
 import 'package:streak_me/streak/definition.dart';
@@ -56,6 +59,7 @@ Future<void> main() async {
   try {
     await _addChartSample(definitions, runs, checkIns);
     await _addFailedSample(definitions, runs);
+    await _addPhotoSample(definitions, runs, checkIns, directory);
   } on FormatException {
     // A corrupt store is reported by the home screen.
   }
@@ -70,8 +74,23 @@ Future<void> main() async {
       loadSettings: settings.load,
       saveSettings: settings.save,
       notifications: notifications,
+      photoDirectory: directory,
     ),
   );
+}
+
+Future<PickedCheckInPhoto?> _pickCheckInPhoto(CheckInPhotoSource source) async {
+  final camera = source == CheckInPhotoSource.camera;
+  final file = camera
+      ? await ImagePicker().pickImage(
+          source: ImageSource.camera,
+          maxWidth: 1600,
+          maxHeight: 1600,
+          imageQuality: 50,
+        )
+      : await ImagePicker().pickImage(source: ImageSource.gallery);
+  if (file == null) return null;
+  return PickedCheckInPhoto(bytes: await file.readAsBytes(), name: file.name);
 }
 
 /// A finished Reading run with several logged days, including a gap.
@@ -178,6 +197,153 @@ Future<void> _addFailedSample(
   await runs.save([...(await runs.load()), run]);
 }
 
+/// An active streak with one pictured check-in on each of the last seven
+/// days, so the chart, the detail, and the progress popup can be tried.
+///
+/// Written once, and left alone when it is already stored.
+Future<void> _addPhotoSample(
+  DefinitionStore definitions,
+  RunStore runs,
+  CheckInStore checkIns,
+  Directory supportDirectory,
+) async {
+  const definitionId = 'photosampledefinition';
+  final storedDefinitions = await definitions.load();
+  if (storedDefinitions.any((definition) => definition.id == definitionId)) {
+    return;
+  }
+
+  final now = DateTime.now();
+  final today = DateTime.utc(now.year, now.month, now.day);
+  final start = DateTime.utc(today.year, today.month, today.day - 6);
+  final created = Definition.create(
+    name: 'Sketching',
+    schedule: const DailySchedule(1),
+    valueName: 'sketches',
+    now: () => start,
+    newId: () => definitionId,
+  );
+  if (created is! DefinitionCreated) return;
+
+  const runId = 'photosamplerun';
+  final started = Run.start(
+    definitionId: definitionId,
+    startDate: start,
+    existing: const [],
+    now: () => start,
+    newId: () => runId,
+  );
+  if (started is! RunStarted) return;
+
+  final logged = <CheckIn>[];
+  for (var offset = 0; offset < 7; offset++) {
+    final day = DateTime.utc(start.year, start.month, start.day + offset);
+    final id = 'photosample$offset';
+    final result = CheckIn.log(
+      runId: runId,
+      calendarDay: day,
+      startDate: start,
+      valueRequired: true,
+      value: 3 + offset * 2,
+      existing: logged,
+      now: () => day.add(const Duration(hours: 9)),
+      newId: () => id,
+    );
+    if (result is! CheckInLogged) return;
+    final relative = checkInPhotoRelativePath(
+      definitionId,
+      id,
+      extension: 'png',
+    );
+    if (relative == null) return;
+    await writeCheckInPhoto(
+      supportDirectory: supportDirectory,
+      relativePath: relative,
+      bytes: sampleSketchBytes(offset),
+    );
+    logged.add(result.checkIn.withPhoto(relative));
+  }
+
+  await definitions.save([...storedDefinitions, created.definition]);
+  await runs.save([...(await runs.load()), started.run]);
+  await checkIns.save([...(await checkIns.load()), ...logged]);
+}
+
+/// A small distinct picture for sample check-in [index].
+List<int> sampleSketchBytes(int index) {
+  const size = 64;
+  const colors = <List<int>>[
+    [0xE8, 0x5D, 0x4C],
+    [0xF4, 0xA2, 0x61],
+    [0xE9, 0xC4, 0x6A],
+    [0x7D, 0xB8, 0x6A],
+    [0x4C, 0x9B, 0xE8],
+    [0x7A, 0x6F, 0xD6],
+    [0xD6, 0x6F, 0xA6],
+  ];
+  final color = colors[index % colors.length];
+  final raw = BytesBuilder();
+  final center = 20 + (index % 5) * 6;
+  for (var y = 0; y < size; y++) {
+    raw.addByte(0);
+    for (var x = 0; x < size; x++) {
+      final dx = x - center;
+      final dy = y - center;
+      final ink = dx * dx + dy * dy < 16 * 16;
+      final rgb = ink ? color : _paper(color, ((x + y) ~/ 8).isEven);
+      raw.add(rgb);
+    }
+  }
+  final ihdr = Uint8List(13);
+  ByteData.sublistView(ihdr)
+    ..setUint32(0, size)
+    ..setUint32(4, size);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  return [
+    137,
+    80,
+    78,
+    71,
+    13,
+    10,
+    26,
+    10,
+    ..._pngChunk('IHDR', ihdr),
+    ..._pngChunk('IDAT', ZLibEncoder().convert(raw.takeBytes())),
+    ..._pngChunk('IEND', const []),
+  ];
+}
+
+List<int> _paper(List<int> color, bool light) {
+  return [
+    for (final channel in color)
+      light ? 255 - (255 - channel) ~/ 5 : channel ~/ 5,
+  ];
+}
+
+List<int> _pngChunk(String type, List<int> data) {
+  final length = Uint8List(4);
+  ByteData.sublistView(length).setUint32(0, data.length);
+  final body = [...type.codeUnits, ...data];
+  final crc = Uint8List(4);
+  ByteData.sublistView(crc).setUint32(0, _crc32(body));
+  return [...length, ...body, ...crc];
+}
+
+int _crc32(List<int> data) {
+  var crc = 0xFFFFFFFF;
+  for (final byte in data) {
+    crc ^= byte;
+    for (var bit = 0; bit < 8; bit++) {
+      final mixed = (crc & 1) == 1;
+      crc = (crc >> 1) & 0x7FFFFFFF;
+      if (mixed) crc ^= 0xEDB88320;
+    }
+  }
+  return (crc ^ 0xFFFFFFFF) & 0xFFFFFFFF;
+}
+
 class StreakApp extends StatefulWidget {
   const StreakApp({
     super.key,
@@ -191,6 +357,8 @@ class StreakApp extends StatefulWidget {
     this.saveSettings,
     this.notifications,
     this.now,
+    this.photoDirectory,
+    this.pickCheckInPhoto,
   });
 
   final Future<List<Definition>> Function() loadDefinitions;
@@ -203,6 +371,8 @@ class StreakApp extends StatefulWidget {
   final Future<void> Function(Settings settings)? saveSettings;
   final LocalStreakNotifications? notifications;
   final DateTime Function()? now;
+  final Directory? photoDirectory;
+  final PickCheckInPhoto? pickCheckInPhoto;
 
   @override
   State<StreakApp> createState() => _StreakAppState();
@@ -232,6 +402,8 @@ class _StreakAppState extends State<StreakApp> {
         saveSettings: widget.saveSettings,
         notifications: widget.notifications,
         now: widget.now,
+        photoDirectory: widget.photoDirectory,
+        pickCheckInPhoto: widget.pickCheckInPhoto,
         onTheme: _showTheme,
       ),
     );
@@ -252,6 +424,8 @@ class _StreakHome extends StatefulWidget {
     this.saveSettings,
     this.notifications,
     this.now,
+    this.photoDirectory,
+    this.pickCheckInPhoto,
     required this.onTheme,
   });
 
@@ -265,6 +439,8 @@ class _StreakHome extends StatefulWidget {
   final Future<void> Function(Settings settings)? saveSettings;
   final LocalStreakNotifications? notifications;
   final DateTime Function()? now;
+  final Directory? photoDirectory;
+  final PickCheckInPhoto? pickCheckInPhoto;
   final ValueChanged<ThemePreference> onTheme;
 
   @override
@@ -608,6 +784,8 @@ class _StreakHomeState extends State<_StreakHome>
         existing: _checkIns,
         saveCheckIns: widget.saveCheckIns,
         now: widget.now,
+        photoDirectory: widget.photoDirectory,
+        pickCheckInPhoto: widget.pickCheckInPhoto,
       ),
     );
     if (saved == true && mounted) {
@@ -1161,12 +1339,13 @@ class _StreakHomeState extends State<_StreakHome>
             chart,
             const SizedBox(height: 16),
           ],
+          _progressButton(checkIns),
           const Text('Check-ins'),
           if (checkIns.isEmpty)
             const Text('No check-ins yet.')
           else
             for (final checkIn in checkIns)
-              Text(_checkInLine(checkIn, definition.valueName)),
+              _checkInRecord(checkIn, definition.valueName),
           Align(
             alignment: Alignment.centerLeft,
             child: _checkInButton(definition, run),
@@ -1203,6 +1382,7 @@ class _StreakHomeState extends State<_StreakHome>
           valueName: valueName,
           days: days,
           checkIns: checkInsForRun(run.id, _checkIns),
+          photoDirectory: widget.photoDirectory,
         );
       }
     }
@@ -1327,12 +1507,13 @@ class _StreakHomeState extends State<_StreakHome>
             chart,
             const SizedBox(height: 16),
           ],
+          _progressButton(checkIns),
           const Text('Check-ins'),
           if (checkIns.isEmpty)
             const Text('No check-ins yet.')
           else
             for (final checkIn in checkIns)
-              Text(_checkInLine(checkIn, definition.valueName)),
+              _checkInRecord(checkIn, definition.valueName),
         ],
       ),
     );
@@ -1358,6 +1539,63 @@ class _StreakHomeState extends State<_StreakHome>
       return const SizedBox.shrink();
     }
     return Text(dayLengthPhrase(inclusiveDayCount(run.startDate, endedOn)));
+  }
+
+  Widget _progressButton(List<CheckIn> checkIns) {
+    final pair = firstAndLastCheckInPhotos(checkIns);
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton(
+        key: const Key('firstAndLastPhotos'),
+        onPressed: pair == null ? null : () => _showProgress(pair),
+        child: const Text('Show progress so far'),
+      ),
+    );
+  }
+
+  Future<void> _showProgress(({CheckIn earliest, CheckIn latest}) pair) {
+    return showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Close',
+      transitionDuration: const Duration(milliseconds: 320),
+      pageBuilder: (context, animation, secondaryAnimation) {
+        return _ProgressDialogue(
+          earliest: pair.earliest,
+          latest: pair.latest,
+          photoDirectory: widget.photoDirectory,
+        );
+      },
+      transitionBuilder: (context, animation, secondaryAnimation, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutBack,
+        );
+        return FadeTransition(
+          opacity: animation,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.86, end: 1).animate(curved),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _checkInRecord(CheckIn checkIn, String? valueName) {
+    final line = _checkInLine(checkIn, valueName);
+    final picture = _storedCheckInPhoto(
+      checkIn,
+      widget.photoDirectory,
+      width: 160,
+      height: 160,
+      semanticLabel: 'Check-in photo, ${_formatEndDate(checkIn.calendarDay)}',
+    );
+    if (picture == null) return Text(line);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [Text(line), const SizedBox(height: 8), picture],
+    );
   }
 
   Widget _outcomeChip(String label, Color color) {
@@ -2505,6 +2743,8 @@ class _LogCheckInForm extends StatefulWidget {
     required this.existing,
     required this.saveCheckIns,
     this.now,
+    this.photoDirectory,
+    this.pickCheckInPhoto,
   });
 
   final Definition definition;
@@ -2512,6 +2752,8 @@ class _LogCheckInForm extends StatefulWidget {
   final List<CheckIn> existing;
   final Future<void> Function(List<CheckIn> checkIns) saveCheckIns;
   final DateTime Function()? now;
+  final Directory? photoDirectory;
+  final PickCheckInPhoto? pickCheckInPhoto;
 
   @override
   State<_LogCheckInForm> createState() => _LogCheckInFormState();
@@ -2521,7 +2763,10 @@ class _LogCheckInFormState extends State<_LogCheckInForm> {
   final _value = TextEditingController();
   final _valueFocus = FocusNode();
   String? _valueError;
+  String? _photoError;
   String? _saveError;
+  AcceptedCheckInPhoto? _preview;
+  var _picking = false;
   var _saving = false;
 
   @override
@@ -2537,8 +2782,55 @@ class _LogCheckInFormState extends State<_LogCheckInForm> {
 
   bool get _beforeStart => _isBeforeCalendarDay(_today(), widget.run.startDate);
 
+  bool get _busy => _picking || _saving || _beforeStart;
+
+  Future<void> _pick(CheckInPhotoSource source) async {
+    if (_busy) return;
+    setState(() => _picking = true);
+    final pick = widget.pickCheckInPhoto ?? _pickCheckInPhoto;
+    PickedCheckInPhoto? picked;
+    try {
+      picked = await pick(source);
+    } catch (error, stackTrace) {
+      if (mounted) {
+        setState(() {
+          _picking = false;
+          _photoError = 'The photo could not be added.';
+        });
+      }
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'streak form',
+          context: ErrorDescription('while choosing a check-in photo'),
+        ),
+      );
+      return;
+    }
+    if (!mounted) return;
+    if (picked == null) {
+      setState(() => _picking = false);
+      return;
+    }
+    final accepted = acceptPickedCheckInPhoto(
+      source: source,
+      bytes: picked.bytes,
+      name: picked.name,
+    );
+    setState(() {
+      _picking = false;
+      if (accepted == null) {
+        _photoError = 'The photo could not be added.';
+      } else {
+        _preview = accepted;
+        _photoError = null;
+      }
+    });
+  }
+
   Future<void> _submit() async {
-    if (_saving || _beforeStart) return;
+    if (_busy) return;
     final needsValue = widget.definition.valueName != null;
     num? value;
     if (needsValue) {
@@ -2554,6 +2846,7 @@ class _LogCheckInFormState extends State<_LogCheckInForm> {
       value = parsed;
     }
 
+    final preview = _preview;
     final result = CheckIn.log(
       runId: widget.run.id,
       calendarDay: _today(),
@@ -2566,10 +2859,69 @@ class _LogCheckInFormState extends State<_LogCheckInForm> {
     );
     if (result is! CheckInLogged) return;
 
+    final relative = preview == null
+        ? null
+        : checkInPhotoRelativePath(
+            widget.definition.id,
+            result.checkIn.id,
+            extension: preview.extension,
+          );
+    if (preview != null &&
+        (relative == null || widget.photoDirectory == null)) {
+      setState(() => _photoError = 'The photo could not be added.');
+      return;
+    }
+
     setState(() => _saving = true);
+    if (preview != null) {
+      try {
+        await writeCheckInPhoto(
+          supportDirectory: widget.photoDirectory!,
+          relativePath: relative!,
+          bytes: preview.bytes,
+        );
+      } catch (error, stackTrace) {
+        if (mounted) {
+          setState(() {
+            _saving = false;
+            _photoError = 'The photo could not be added.';
+          });
+        }
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: error,
+            stack: stackTrace,
+            library: 'streak form',
+            context: ErrorDescription('while saving a check-in photo'),
+          ),
+        );
+        return;
+      }
+    }
+
+    final checkIn = preview == null
+        ? result.checkIn
+        : result.checkIn.withPhoto(relative!);
     try {
-      await widget.saveCheckIns([...widget.existing, result.checkIn]);
+      await widget.saveCheckIns([...widget.existing, checkIn]);
     } catch (error, stackTrace) {
+      if (preview != null) {
+        try {
+          await deleteCheckInPhoto(
+            supportDirectory: widget.photoDirectory!,
+            relativePath: relative!,
+          );
+        } catch (deleteError, deleteStack) {
+          FlutterError.reportError(
+            FlutterErrorDetails(
+              exception: deleteError,
+              stack: deleteStack,
+              library: 'streak form',
+              context: ErrorDescription('while removing a check-in photo'),
+            ),
+          );
+        }
+      }
       if (mounted) {
         setState(() {
           _saving = false;
@@ -2604,6 +2956,44 @@ class _LogCheckInFormState extends State<_LogCheckInForm> {
             Text(widget.definition.name),
             const SizedBox(height: 16),
             Text(_formatEndDate(_today())),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                TextButton(
+                  key: const Key('checkInCamera'),
+                  onPressed: _busy
+                      ? null
+                      : () => _pick(CheckInPhotoSource.camera),
+                  child: const Text('Camera'),
+                ),
+                TextButton(
+                  key: const Key('checkInLibrary'),
+                  onPressed: _busy
+                      ? null
+                      : () => _pick(CheckInPhotoSource.library),
+                  child: const Text('Library'),
+                ),
+              ],
+            ),
+            if (_photoError != null) ...[
+              const SizedBox(height: 16),
+              Text(
+                _photoError!,
+                style: const TextStyle(color: StreakColors.paleOrange),
+              ),
+            ],
+            if (_preview != null) ...[
+              const SizedBox(height: 16),
+              Image.memory(
+                key: const Key('checkInPhotoPreview'),
+                Uint8List.fromList(_preview!.bytes),
+                height: 120,
+                fit: BoxFit.contain,
+                semanticLabel: 'Selected check-in photo',
+                errorBuilder: (context, error, stackTrace) =>
+                    const SizedBox.shrink(),
+              ),
+            ],
             if (beforeStart) ...[
               const SizedBox(height: 16),
               Text(
@@ -2642,7 +3032,7 @@ class _LogCheckInFormState extends State<_LogCheckInForm> {
       actions: [
         FilledButton(
           key: const Key('saveCheckIn'),
-          onPressed: _saving || beforeStart ? null : _submit,
+          onPressed: _busy ? null : _submit,
           child: const Text('Done'),
         ),
       ],
@@ -3606,16 +3996,104 @@ const _xTickBreadth = 28.0;
 const _xNameBreadth = 22.0;
 const _plotHeight = 240.0;
 
+/// The bytes are read immediately. [Image.file] starts a file read that
+/// does not finish under the widget test clock, so the picture would
+/// never appear there.
+Widget? _storedCheckInPhoto(
+  CheckIn checkIn,
+  Directory? directory, {
+  double? width,
+  double? height,
+  String? semanticLabel,
+}) {
+  final relative = checkIn.photo;
+  if (relative == null || directory == null) return null;
+  final file = checkInPhotoFile(
+    supportDirectory: directory,
+    relativePath: relative,
+  );
+  if (file == null || !file.existsSync()) return null;
+  final Uint8List bytes;
+  try {
+    bytes = file.readAsBytesSync();
+  } catch (_) {
+    return null;
+  }
+  if (bytes.isEmpty) return null;
+  return Image.memory(
+    bytes,
+    width: width,
+    height: height,
+    fit: BoxFit.contain,
+    alignment: Alignment.centerLeft,
+    semanticLabel: semanticLabel,
+    errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
+  );
+}
+
+class _ProgressDialogue extends StatelessWidget {
+  const _ProgressDialogue({
+    required this.earliest,
+    required this.latest,
+    required this.photoDirectory,
+  });
+
+  final CheckIn earliest;
+  final CheckIn latest;
+  final Directory? photoDirectory;
+
+  @override
+  Widget build(BuildContext context) {
+    return GlassAlert(
+      key: const Key('firstAndLastDialog'),
+      title: const Text('Show progress so far'),
+      content: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: _side(earliest, "How it's started")),
+          const SizedBox(width: 12),
+          Expanded(child: _side(latest, "How it's going")),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Close'),
+        ),
+      ],
+    );
+  }
+
+  Widget _side(CheckIn checkIn, String caption) {
+    final picture = _storedCheckInPhoto(
+      checkIn,
+      photoDirectory,
+      height: 140,
+      semanticLabel: 'Check-in photo, ${_formatEndDate(checkIn.calendarDay)}',
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ?picture,
+        if (picture != null) const SizedBox(height: 8),
+        Text(caption, textAlign: TextAlign.center),
+      ],
+    );
+  }
+}
+
 class _TrackedValueChart extends StatefulWidget {
   const _TrackedValueChart({
     required this.valueName,
     required this.days,
     required this.checkIns,
+    required this.photoDirectory,
   });
 
   final String valueName;
   final List<ChartDay> days;
   final List<CheckIn> checkIns;
+  final Directory? photoDirectory;
 
   @override
   State<_TrackedValueChart> createState() => _TrackedValueChartState();
@@ -3636,6 +4114,60 @@ class _TrackedValueChartState extends State<_TrackedValueChart> {
     });
   }
 
+  Widget? _pointPopup(TextStyle label, Color type, Color page) {
+    final spots = _pressed;
+    if (spots == null || spots.isEmpty) return null;
+    final index = spots.first.x.round();
+    if (index < 0 || index >= widget.days.length) return null;
+    final day = widget.days[index].day;
+    final pictures = [
+      for (final checkIn in checkInPhotosOnDay(widget.checkIns, day))
+        ?_storedCheckInPhoto(
+          checkIn,
+          widget.photoDirectory,
+          width: 96,
+          height: 96,
+          semanticLabel: 'Check-in photo, ${_formatEndDate(day)}',
+        ),
+    ];
+    return Material(
+      color: page,
+      borderRadius: const BorderRadius.all(Radius.circular(12)),
+      child: Container(
+        key: const Key('chartCheckInPopup'),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          borderRadius: const BorderRadius.all(Radius.circular(12)),
+          border: Border.all(color: type),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              _chartTooltipText(
+                widget.days,
+                widget.checkIns,
+                widget.valueName,
+                spots.first.x,
+              ),
+              style: label,
+              textWidthBasis: TextWidthBasis.longestLine,
+            ),
+            if (pictures.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 8,
+                children: pictures,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final label = Theme.of(context).textTheme.bodyMedium ?? const TextStyle();
@@ -3649,6 +4181,7 @@ class _TrackedValueChartState extends State<_TrackedValueChart> {
           builder: (context, constraints) {
             final plotWidth =
                 constraints.maxWidth - _yNameBreadth - _yTickBreadth;
+            final popup = _pointPopup(label, type, page);
             return Stack(
               fit: StackFit.expand,
               children: [
@@ -3675,6 +4208,12 @@ class _TrackedValueChartState extends State<_TrackedValueChart> {
                 IgnorePointer(
                   child: CustomPaint(painter: _AxisArrows(color: type)),
                 ),
+                if (popup != null)
+                  Positioned(
+                    top: 8,
+                    left: _yNameBreadth + _yTickBreadth,
+                    child: IgnorePointer(child: popup),
+                  ),
               ],
             );
           },
@@ -3863,14 +4402,7 @@ LineChartData _trackedValueChartData(
         fitInsideHorizontally: true,
         fitInsideVertically: true,
         getTooltipColor: (spot) => page,
-        getTooltipItems: (spots) => [
-          for (final spot in spots)
-            LineTooltipItem(
-              _chartTooltipText(days, checkIns, valueName, spot.x),
-              label,
-              textAlign: TextAlign.start,
-            ),
-        ],
+        getTooltipItems: (spots) => [for (final _ in spots) null],
       ),
     ),
     clipData: const FlClipData.all(),

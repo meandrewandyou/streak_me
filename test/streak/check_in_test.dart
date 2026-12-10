@@ -26,6 +26,7 @@ void main() {
       expect(checkIn.calendarDay, DateTime.utc(2026, 11, 28));
       expect(checkIn.indexWithinDay, 0);
       expect(checkIn.value, isNull);
+      expect(checkIn.photo, isNull);
       expect(checkIn.toJson(), {
         'id': 'abc123abc123abc123abc123abc123ab',
         'updatedAt': '2026-11-28T08:00:00.000Z',
@@ -323,6 +324,11 @@ void main() {
         _document()..['indexWithinDay'] = -1,
         _document()..['value'] = '12',
         _document()..['value'] = null,
+        _document()..['photo'] = null,
+        _document()..['photo'] = '',
+        _document()..['photo'] = '/tmp/photo.jpg',
+        _document()..['photo'] = 'check-in-photos/../secret.jpg',
+        _document()..['photo'] = 'check-in-photos/ab/cd.jpg.png',
       ];
 
       for (final document in documents) {
@@ -346,6 +352,28 @@ void main() {
 
       expect([for (final checkIn in ordered) checkIn.id], ['c', 'b', 'd', 'a']);
       expect(checkIns, before);
+    });
+
+    test('loads a check-in saved before photos and round-trips a photo', () {
+      const path = 'check-in-photos/read/stored.jpg';
+      final stored = CheckIn.fromJson(_document());
+      final withPhoto = stored.withPhoto(path);
+
+      expect(stored.photo, isNull);
+      expect(stored.toJson().containsKey('photo'), isFalse);
+      expect(withPhoto.photo, path);
+      expect(withPhoto.updatedAt, stored.updatedAt);
+      expect(withPhoto.id, stored.id);
+      expect(withPhoto.value, stored.value);
+      expect(withPhoto.toJson()['photo'], path);
+      expect(CheckIn.fromJson(withPhoto.toJson()), withPhoto);
+      final library = stored.withPhoto('check-in-photos/read/stored.heic');
+      expect(library.photo, 'check-in-photos/read/stored.heic');
+      expect(CheckIn.fromJson(library.toJson()), library);
+      expect(
+        () => stored.withPhoto('check-in-photos/../secret.jpg'),
+        throwsFormatException,
+      );
     });
 
     test('returns an empty list when the run has no check-ins', () {

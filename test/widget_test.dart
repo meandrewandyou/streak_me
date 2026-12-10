@@ -1,14 +1,15 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:flutter_local_notifications_platform_interface/flutter_local_notifications_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:streak_me/main.dart';
 import 'package:streak_me/theme.dart';
 import 'package:streak_me/streak/local_notifications.dart';
 import 'package:streak_me/streak/check_in.dart';
+import 'package:streak_me/streak/check_in_photo.dart';
 import 'package:streak_me/streak/definition.dart';
 import 'package:streak_me/streak/run.dart';
 import 'package:streak_me/streak/settings.dart';
@@ -1746,6 +1747,391 @@ void main() {
     expect(find.text('No check-ins yet.'), findsNothing);
   });
 
+  testWidgets('a camera photo is saved compact and a large one is refused', (
+    tester,
+  ) async {
+    final definitions = [_made(schedule: const DailySchedule(1))];
+    final checkIns = <CheckIn>[];
+    final photos = _freshDir('check-in-photo-test');
+    var picks = 0;
+
+    await _pumpWithRuns(
+      tester,
+      definitions: definitions,
+      runs: [_startedRun(definitions.single.id, DateTime.utc(2026, 3, 4))],
+      checkIns: checkIns,
+      now: DateTime.utc(2026, 3, 4, 9),
+      photoDirectory: photos,
+      pickCheckInPhoto: (source) async {
+        picks += 1;
+        if (picks == 1) {
+          return const PickedCheckInPhoto(bytes: _tinyJpeg, name: 'camera.jpg');
+        }
+        final large = Uint8List(compactCameraPhotoMaxBytes + 1);
+        large[0] = 0xFF;
+        large[1] = 0xD8;
+        return PickedCheckInPhoto(bytes: large, name: 'camera.jpg');
+      },
+    );
+    await _settle(tester);
+    await tester.tap(find.text('Active'));
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('check-in-run-1')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('checkInCamera')));
+    await _settle(tester);
+    expect(find.byKey(const Key('checkInPhotoPreview')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('checkInCamera')));
+    await _settle(tester);
+    expect(find.text('The photo could not be added.'), findsOneWidget);
+    expect(find.byKey(const Key('checkInPhotoPreview')), findsOneWidget);
+
+    await _finishCheckIn(tester);
+
+    expect(checkIns, hasLength(1));
+    expect(checkIns.single.photo, endsWith('.jpg'));
+    final stored = checkInPhotoFile(
+      supportDirectory: photos,
+      relativePath: checkIns.single.photo!,
+    )!;
+    expect(stored.readAsBytesSync(), _tinyJpeg);
+  });
+
+  testWidgets('a library photo keeps its original bytes and extension', (
+    tester,
+  ) async {
+    final definitions = [_made(schedule: const DailySchedule(1))];
+    final checkIns = <CheckIn>[];
+    final photos = _freshDir('check-in-library-test');
+    const png = _tinyPng;
+
+    await _pumpWithRuns(
+      tester,
+      definitions: definitions,
+      runs: [_startedRun(definitions.single.id, DateTime.utc(2026, 3, 4))],
+      checkIns: checkIns,
+      now: DateTime.utc(2026, 3, 4, 9),
+      photoDirectory: photos,
+      pickCheckInPhoto: (source) async =>
+          const PickedCheckInPhoto(bytes: png, name: 'Shelf.PNG'),
+    );
+    await _settle(tester);
+    await tester.tap(find.text('Active'));
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('check-in-run-1')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('checkInLibrary')));
+    await _settle(tester);
+    await _finishCheckIn(tester);
+
+    expect(checkIns, hasLength(1));
+    expect(checkIns.single.photo, endsWith('.png'));
+    final stored = checkInPhotoFile(
+      supportDirectory: photos,
+      relativePath: checkIns.single.photo!,
+    )!;
+    expect(stored.readAsBytesSync(), png);
+  });
+
+  testWidgets('a library file with no extension still saves the check-in', (
+    tester,
+  ) async {
+    final definitions = [_made(schedule: const DailySchedule(1))];
+    final checkIns = <CheckIn>[];
+    final photos = _freshDir('check-in-no-extension-test');
+
+    await _pumpWithRuns(
+      tester,
+      definitions: definitions,
+      runs: [_startedRun(definitions.single.id, DateTime.utc(2026, 3, 4))],
+      checkIns: checkIns,
+      now: DateTime.utc(2026, 3, 4, 9),
+      photoDirectory: photos,
+      pickCheckInPhoto: (source) async =>
+          const PickedCheckInPhoto(bytes: _tinyJpeg, name: 'shelf'),
+    );
+    await _settle(tester);
+    await tester.tap(find.text('Active'));
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('check-in-run-1')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('checkInLibrary')));
+    await _settle(tester);
+    expect(find.text('The photo could not be added.'), findsOneWidget);
+    expect(find.byKey(const Key('checkInPhotoPreview')), findsNothing);
+
+    await _finishCheckIn(tester);
+
+    expect(checkIns, hasLength(1));
+    expect(checkIns.single.photo, isNull);
+    expect(photos.listSync(recursive: true).whereType<File>(), isEmpty);
+  });
+
+  testWidgets('cancel leaves the photo error in place', (tester) async {
+    final definitions = [_made(schedule: const DailySchedule(1))];
+    var picks = 0;
+    final reported = <FlutterErrorDetails>[];
+    final previous = FlutterError.onError;
+    FlutterError.onError = reported.add;
+    addTearDown(() => FlutterError.onError = previous);
+
+    await _pumpWithRuns(
+      tester,
+      definitions: definitions,
+      runs: [_startedRun(definitions.single.id, DateTime.utc(2026, 3, 4))],
+      checkIns: [],
+      now: DateTime.utc(2026, 3, 4, 9),
+      pickCheckInPhoto: (source) async {
+        picks += 1;
+        if (picks == 1) throw StateError('denied');
+        return null;
+      },
+    );
+    await _settle(tester);
+    await tester.tap(find.text('Active'));
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('check-in-run-1')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('checkInCamera')));
+    await _settle(tester);
+    expect(find.text('The photo could not be added.'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('checkInCamera')));
+    await _settle(tester);
+    FlutterError.onError = previous;
+    expect(find.text('The photo could not be added.'), findsOneWidget);
+    expect(find.byKey(const Key('checkInPhotoPreview')), findsNothing);
+    expect(reported, hasLength(1));
+  });
+
+  testWidgets('a failed check-in save removes the new photo file', (
+    tester,
+  ) async {
+    final definition = _made(schedule: const DailySchedule(1));
+    final photos = _freshDir('check-in-rollback-test');
+    final reported = <FlutterErrorDetails>[];
+    final previous = FlutterError.onError;
+    FlutterError.onError = reported.add;
+    addTearDown(() => FlutterError.onError = previous);
+
+    await tester.pumpWidget(
+      StreakApp(
+        loadDefinitions: () async => [definition],
+        saveDefinitions: (_) async {},
+        loadRuns: () async => [
+          _startedRun(definition.id, DateTime.utc(2026, 3, 4)),
+        ],
+        saveRuns: (_) async {},
+        loadCheckIns: () async => const [],
+        saveCheckIns: (_) async => throw StateError('disk'),
+        now: () => DateTime.utc(2026, 3, 4, 9),
+        photoDirectory: photos,
+        pickCheckInPhoto: (source) async =>
+            const PickedCheckInPhoto(bytes: _tinyJpeg, name: 'camera.jpg'),
+      ),
+    );
+    await _settle(tester);
+    await tester.tap(find.text('Active'));
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('check-in-run-1')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('checkInCamera')));
+    await _settle(tester);
+    await _finishCheckIn(tester);
+    FlutterError.onError = previous;
+
+    expect(find.text('The check-in could not be saved.'), findsOneWidget);
+    expect(photos.listSync(recursive: true).whereType<File>(), isEmpty);
+    expect(reported, isNotEmpty);
+  });
+
+  testWidgets('a saved photo shows on the active and finished details', (
+    tester,
+  ) async {
+    final definition = _made(schedule: const DailySchedule(1));
+    final photos = _freshDir('check-in-detail-photo');
+    final active = await _photoCheckIn(
+      directory: photos,
+      definitionId: definition.id,
+      runId: 'run-1',
+      day: DateTime.utc(2026, 3, 4),
+      startDate: DateTime.utc(2026, 3, 3),
+      id: 'photoactive',
+      bytes: _tinyJpeg,
+    );
+    final plain = _loggedCheckIn(
+      runId: 'run-1',
+      day: DateTime.utc(2026, 3, 3),
+      startDate: DateTime.utc(2026, 3, 3),
+      id: 'plainactive',
+      existing: [active],
+    );
+    final finished = await _photoCheckIn(
+      directory: photos,
+      definitionId: definition.id,
+      runId: 'run-2',
+      day: DateTime.utc(2026, 3, 2),
+      startDate: DateTime.utc(2026, 3, 2),
+      id: 'photofinished',
+      bytes: _tinyJpeg,
+    );
+
+    await _pumpWithRuns(
+      tester,
+      definitions: [definition],
+      runs: [
+        _startedRun(definition.id, DateTime.utc(2026, 3, 3)),
+        _startedRun(
+          definition.id,
+          DateTime.utc(2026, 3, 2),
+          id: 'run-2',
+        ).withScore(
+          updatedAt: DateTime.utc(2026, 3, 4),
+          status: RunStatus.ended,
+          outcome: RunOutcome.endedOpen,
+          endedAt: DateTime.utc(2026, 3, 4),
+          endedOn: DateTime.utc(2026, 3, 3),
+        ),
+      ],
+      checkIns: [active, plain, finished],
+      now: DateTime.utc(2026, 3, 4, 9),
+      photoDirectory: photos,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Active'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('details-run-1')));
+    await _settle(tester);
+
+    expect(find.text('2026-03-04: Done'), findsOneWidget);
+    expect(find.text('2026-03-03: Done'), findsOneWidget);
+    final shown = find.bySemanticsLabel('Check-in photo, 2026-03-04');
+    expect(shown, findsOneWidget);
+    expect(tester.getSize(shown).longestSide, 160);
+    expect(find.bySemanticsLabel('Check-in photo, 2026-03-03'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('closeRunDetail')));
+    await _settle(tester);
+    await tester.tap(find.text('Finished'));
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('finished-details-run-2')));
+    await _settle(tester);
+
+    expect(find.text('2026-03-02: Done'), findsOneWidget);
+    final finishedPhoto = find.bySemanticsLabel('Check-in photo, 2026-03-02');
+    expect(finishedPhoto, findsOneWidget);
+    expect(tester.getSize(finishedPhoto).longestSide, 160);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('show progress so far opens the first and last photos', (
+    tester,
+  ) async {
+    final definition = _made(schedule: const DailySchedule(1));
+    final photos = _freshDir('check-in-progress-photo');
+    final earliest = await _photoCheckIn(
+      directory: photos,
+      definitionId: definition.id,
+      runId: 'run-1',
+      day: DateTime.utc(2026, 3, 2),
+      startDate: DateTime.utc(2026, 3, 2),
+      id: 'progressfirst',
+      bytes: _tinyJpeg,
+    );
+    final latest = await _photoCheckIn(
+      directory: photos,
+      definitionId: definition.id,
+      runId: 'run-1',
+      day: DateTime.utc(2026, 3, 3),
+      startDate: DateTime.utc(2026, 3, 2),
+      id: 'progresslast',
+      existing: [earliest],
+      bytes: _tinyPng,
+    );
+
+    await _pumpWithRuns(
+      tester,
+      definitions: [definition],
+      runs: [_startedRun(definition.id, DateTime.utc(2026, 3, 2))],
+      checkIns: [earliest, latest],
+      now: DateTime.utc(2026, 3, 4, 9),
+      photoDirectory: photos,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Active'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('details-run-1')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('firstAndLastPhotos')));
+    await _settle(tester);
+
+    expect(find.byKey(const Key('firstAndLastDialog')), findsOneWidget);
+    expect(find.text("How it's started"), findsOneWidget);
+    expect(find.text("How it's going"), findsOneWidget);
+    expect(find.bySemanticsLabel('Check-in photo, 2026-03-02'), findsWidgets);
+    expect(find.bySemanticsLabel('Check-in photo, 2026-03-03'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a sample sketch decodes', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Image.memory(
+          Uint8List.fromList(sampleSketchBytes(3)),
+          errorBuilder: (context, error, stackTrace) =>
+              const Text('sketch failed'),
+        ),
+      ),
+    );
+    await _settle(tester);
+    expect(find.text('sketch failed'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a missing or undecodable photo leaves the check-in line', (
+    tester,
+  ) async {
+    final definition = _made(schedule: const DailySchedule(1));
+    final photos = _freshDir('check-in-detail-missing');
+    final missing = _loggedCheckIn(
+      runId: 'run-1',
+      day: DateTime.utc(2026, 3, 4),
+      startDate: DateTime.utc(2026, 3, 4),
+      id: 'missingphoto',
+    ).withPhoto(checkInPhotoRelativePath(definition.id, 'missingphoto')!);
+    final broken = await _photoCheckIn(
+      directory: photos,
+      definitionId: definition.id,
+      runId: 'run-1',
+      day: DateTime.utc(2026, 3, 3),
+      startDate: DateTime.utc(2026, 3, 3),
+      id: 'brokenphoto',
+      existing: [missing],
+      bytes: const [1, 2, 3],
+    );
+
+    await _pumpWithRuns(
+      tester,
+      definitions: [definition],
+      runs: [_startedRun(definition.id, DateTime.utc(2026, 3, 3))],
+      checkIns: [missing, broken],
+      now: DateTime.utc(2026, 3, 4, 9),
+      photoDirectory: photos,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Active'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('details-run-1')));
+    await _settle(tester);
+
+    expect(find.text('2026-03-04: Done'), findsOneWidget);
+    expect(find.text('2026-03-03: Done'), findsOneWidget);
+    expect(find.bySemanticsLabel('Check-in photo, 2026-03-04'), findsNothing);
+    expect(find.bySemanticsLabel('Check-in photo, 2026-03-03'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a run that ends while open shows the Active list', (
     tester,
   ) async {
@@ -1786,12 +2172,85 @@ void main() {
   });
 }
 
+CheckIn _loggedCheckIn({
+  required String runId,
+  required DateTime day,
+  required DateTime startDate,
+  required String id,
+  List<CheckIn> existing = const [],
+}) {
+  final result = CheckIn.log(
+    runId: runId,
+    calendarDay: day,
+    startDate: startDate,
+    valueRequired: false,
+    existing: existing,
+    now: () => DateTime.utc(2026, 3, 4),
+    newId: () => id,
+  );
+  expect(result, isA<CheckInLogged>());
+  return (result as CheckInLogged).checkIn;
+}
+
+Future<CheckIn> _photoCheckIn({
+  required Directory directory,
+  required String definitionId,
+  required String runId,
+  required DateTime day,
+  required DateTime startDate,
+  required String id,
+  required List<int> bytes,
+  List<CheckIn> existing = const [],
+}) async {
+  final checkIn = _loggedCheckIn(
+    runId: runId,
+    day: day,
+    startDate: startDate,
+    id: id,
+    existing: existing,
+  );
+  final relative = checkInPhotoRelativePath(definitionId, id)!;
+  await writeCheckInPhoto(
+    supportDirectory: directory,
+    relativePath: relative,
+    bytes: bytes,
+  );
+  return checkIn.withPhoto(relative);
+}
+
+Directory _freshDir(String name) {
+  final directory = Directory('build/$name');
+  if (directory.existsSync()) directory.deleteSync(recursive: true);
+  directory.createSync(recursive: true);
+  addTearDown(() {
+    if (directory.existsSync()) directory.deleteSync(recursive: true);
+  });
+  return directory;
+}
+
+Future<void> _settle(WidgetTester tester) async {
+  for (var frame = 0; frame < 8; frame++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
+/// Taps Done. The photo file is written before the save future yields, so
+/// pumping finishes the check-in.
+Future<void> _finishCheckIn(WidgetTester tester) async {
+  final finder = find.byKey(const Key('saveCheckIn'));
+  await tester.ensureVisible(finder);
+  await tester.tap(finder);
+  await _settle(tester);
+}
+
 Future<void> _pumpWithRuns(
   WidgetTester tester, {
   required List<Definition> definitions,
   required List<Run> runs,
   required List<CheckIn> checkIns,
   required DateTime now,
+  Directory? photoDirectory,
+  PickCheckInPhoto? pickCheckInPhoto,
 }) {
   return tester.pumpWidget(
     StreakApp(
@@ -1814,6 +2273,8 @@ Future<void> _pumpWithRuns(
           ..addAll(saved);
       },
       now: () => now,
+      photoDirectory: photoDirectory,
+      pickCheckInPhoto: pickCheckInPhoto,
     ),
   );
 }
@@ -1927,6 +2388,186 @@ Future<void> _pumpStored(WidgetTester tester, List<Definition> stored) {
     ),
   );
 }
+
+const _tinyJpeg = <int>[
+  0xFF,
+  0xD8,
+  0xFF,
+  0xDB,
+  0x00,
+  0x43,
+  0x00,
+  0x03,
+  0x02,
+  0x02,
+  0x02,
+  0x02,
+  0x02,
+  0x03,
+  0x02,
+  0x02,
+  0x02,
+  0x03,
+  0x03,
+  0x03,
+  0x03,
+  0x04,
+  0x06,
+  0x04,
+  0x04,
+  0x04,
+  0x04,
+  0x04,
+  0x08,
+  0x06,
+  0x06,
+  0x05,
+  0x06,
+  0x09,
+  0x08,
+  0x0A,
+  0x0A,
+  0x09,
+  0x08,
+  0x09,
+  0x09,
+  0x0A,
+  0x0C,
+  0x0F,
+  0x0C,
+  0x0A,
+  0x0B,
+  0x0E,
+  0x0B,
+  0x09,
+  0x09,
+  0x0D,
+  0x11,
+  0x0D,
+  0x0E,
+  0x0F,
+  0x10,
+  0x10,
+  0x11,
+  0x10,
+  0x0A,
+  0x0C,
+  0x12,
+  0x13,
+  0x12,
+  0x10,
+  0x13,
+  0x0F,
+  0x10,
+  0x10,
+  0x10,
+  0xFF,
+  0xC9,
+  0x00,
+  0x0B,
+  0x08,
+  0x00,
+  0x01,
+  0x00,
+  0x01,
+  0x01,
+  0x01,
+  0x11,
+  0x00,
+  0xFF,
+  0xCC,
+  0x00,
+  0x06,
+  0x00,
+  0x10,
+  0x10,
+  0x05,
+  0xFF,
+  0xDA,
+  0x00,
+  0x08,
+  0x01,
+  0x01,
+  0x00,
+  0x00,
+  0x3F,
+  0x00,
+  0xD2,
+  0xCF,
+  0x20,
+  0xFF,
+  0xD9,
+];
+
+const _tinyPng = <int>[
+  0x89,
+  0x50,
+  0x4E,
+  0x47,
+  0x0D,
+  0x0A,
+  0x1A,
+  0x0A,
+  0x00,
+  0x00,
+  0x00,
+  0x0D,
+  0x49,
+  0x48,
+  0x44,
+  0x52,
+  0x00,
+  0x00,
+  0x00,
+  0x01,
+  0x00,
+  0x00,
+  0x00,
+  0x01,
+  0x08,
+  0x06,
+  0x00,
+  0x00,
+  0x00,
+  0x1F,
+  0x15,
+  0xC4,
+  0x89,
+  0x00,
+  0x00,
+  0x00,
+  0x0A,
+  0x49,
+  0x44,
+  0x41,
+  0x54,
+  0x78,
+  0x9C,
+  0x63,
+  0x00,
+  0x01,
+  0x00,
+  0x00,
+  0x05,
+  0x00,
+  0x01,
+  0x0D,
+  0x0A,
+  0x2D,
+  0xB4,
+  0x00,
+  0x00,
+  0x00,
+  0x00,
+  0x49,
+  0x45,
+  0x4E,
+  0x44,
+  0xAE,
+  0x42,
+  0x60,
+  0x82,
+];
 
 Definition _made({
   required Schedule schedule,
