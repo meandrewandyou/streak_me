@@ -9,8 +9,10 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:streak_me/streak/app_settings.dart';
 import 'package:streak_me/streak/chart_days.dart';
 import 'package:streak_me/streak/check_in_photo.dart';
+import 'package:streak_me/streak/device_permission.dart';
 import 'package:streak_me/streak/check_in.dart';
 import 'package:streak_me/streak/check_in_store.dart';
 import 'package:streak_me/streak/definition.dart';
@@ -3146,12 +3148,17 @@ class _LogCheckInFormState extends State<_LogCheckInForm> {
     try {
       picked = await pick(source);
     } catch (error, stackTrace) {
+      final denied = cameraAccessDenied(error);
+      if (denied) await openAppSettings();
       if (mounted) {
         setState(() {
           _picking = false;
-          _photoError = 'The photo could not be added.';
+          _photoError = denied
+              ? 'Allow camera access to add a photo.'
+              : 'The photo could not be added.';
         });
       }
+      if (denied) return;
       FlutterError.reportError(
         FlutterErrorDetails(
           exception: error,
@@ -4900,6 +4907,22 @@ class _PreferencesDialogueState extends State<_PreferencesDialogue>
         );
         return;
       }
+      if (requestGranted == true) {
+        try {
+          await notifications.requestExactAlarmPermission();
+        } catch (error, stackTrace) {
+          FlutterError.reportError(
+            FlutterErrorDetails(
+              exception: error,
+              stack: stackTrace,
+              library: 'streak preferences',
+              context: ErrorDescription(
+                'while requesting exact alarm permission',
+              ),
+            ),
+          );
+        }
+      }
     }
     final handoff = notificationSettingsHandOff(
       granted: granted,
@@ -5073,7 +5096,9 @@ class _PreferencesDialogueState extends State<_PreferencesDialogue>
                 child: _SettingsHeading(
                   icon: Icons.notifications_rounded,
                   title: 'Notifications',
-                  help: 'Reminders and quick check-in questions.',
+                  help:
+                      'Reminders and quick check-in questions. Turning them '
+                      'on also asks to allow alarms.',
                 ),
               ),
               Switch(

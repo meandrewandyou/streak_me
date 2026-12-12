@@ -5,6 +5,7 @@ import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
 import 'definition.dart';
+import 'device_permission.dart';
 import 'notification_answer.dart';
 import 'notification_plan.dart';
 import 'run.dart';
@@ -80,7 +81,8 @@ final class LocalStreakNotifications {
       await _plugin.cancelAllPendingNotifications();
       return;
     }
-    if (!await _allow()) {
+    final mode = await _scheduleMode();
+    if (mode == null) {
       await _plugin.cancelAllPendingNotifications();
       return;
     }
@@ -107,7 +109,7 @@ final class LocalStreakNotifications {
           question.minute,
         ),
         notificationDetails: _questionDetails(questionMessageHtml(name)),
-        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        androidScheduleMode: mode,
         payload: questionPayload(question.runId, question.day),
       );
       id += 1;
@@ -129,7 +131,7 @@ final class LocalStreakNotifications {
           reminder.at.minute,
         ),
         notificationDetails: _sleepDetails(),
-        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        androidScheduleMode: mode,
         payload: payload,
       );
       id += 1;
@@ -138,23 +140,28 @@ final class LocalStreakNotifications {
 
   /// The system notification grant, or null when this platform cannot say.
   Future<bool?> notificationsGranted() async {
-    final android = _plugin
-        .resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin
-        >();
+    final android = _android();
     if (android == null) return null;
     return android.areNotificationsEnabled();
   }
 
-  /// Asks for notification permission only. Scheduling asks for exact alarms.
+  /// Asks for notification permission only.
   Future<bool> requestNotificationPermission() async {
-    final android = _plugin
-        .resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin
-        >();
+    final android = _android();
     if (android == null) return false;
     final granted = await android.requestNotificationsPermission();
     return granted != false;
+  }
+
+  /// Asks for the exact-alarm grant. False when it is not allowed.
+  ///
+  /// On Android 12 and later this opens the alarms screen when the grant is
+  /// missing. Older versions already allow exact alarms.
+  Future<bool> requestExactAlarmPermission() async {
+    final android = _android();
+    if (android == null) return false;
+    final granted = await android.requestExactAlarmsPermission();
+    return granted == true;
   }
 
   /// Opens this app's notification settings. False when the screen does not open.
@@ -163,14 +170,26 @@ final class LocalStreakNotifications {
     return opened == true;
   }
 
-  Future<bool> _allow() async {
-    if (!await requestNotificationPermission()) return false;
-    final android = _plugin
+  AndroidFlutterLocalNotificationsPlugin? _android() {
+    return _plugin
         .resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin
         >();
-    if (android != null) await android.requestExactAlarmsPermission();
-    return true;
+  }
+
+  /// Null when notifications are off. Otherwise exact, or inexact if alarms
+  /// stay denied.
+  Future<AndroidScheduleMode?> _scheduleMode() async {
+    if (!await requestNotificationPermission()) return null;
+    final exact = await requestExactAlarmPermission();
+    return switch (reminderSchedule(
+      notificationsGranted: true,
+      exactAlarmsGranted: exact,
+    )) {
+      ReminderSchedule.skip => null,
+      ReminderSchedule.exact => AndroidScheduleMode.exactAllowWhileIdle,
+      ReminderSchedule.inexact => AndroidScheduleMode.inexactAllowWhileIdle,
+    };
   }
 }
 

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -209,6 +210,37 @@ void main() {
     expect(saved.weekStartsOn, Weekday.sunday);
     expect(saved.notificationPermission, NotificationPermission.granted);
     expect(saved.updatedAt, now);
+  });
+
+  testWidgets('turning notifications on also asks for exact alarms', (
+    tester,
+  ) async {
+    final previousPlatform = debugDefaultTargetPlatformOverride;
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = previousPlatform);
+    final android = _SwitchAndroid();
+    FlutterLocalNotificationsPlatform.instance = android;
+
+    await tester.pumpWidget(
+      StreakApp(
+        loadDefinitions: () async => [_made(schedule: const DailySchedule(1))],
+        saveDefinitions: (_) async {},
+        loadRuns: _loadNoRuns,
+        saveRuns: _saveNoRuns,
+        loadCheckIns: _loadNoCheckIns,
+        saveCheckIns: _saveNoCheckIns,
+        loadSettings: () async => null,
+        saveSettings: (_) async {},
+        notifications: LocalStreakNotifications(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.byType(Switch));
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+
+    expect(android.calls, ['notifications', 'exact']);
   });
 
   testWidgets('system back leaves the first-run dialogue open', (tester) async {
@@ -1903,6 +1935,53 @@ void main() {
     expect(reported, hasLength(1));
   });
 
+  testWidgets('a denied camera opens app settings', (tester) async {
+    var opened = false;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('streak_me/app_settings'),
+      (call) async {
+        expect(call.method, 'openAppSettings');
+        opened = true;
+        return true;
+      },
+    );
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(
+        const MethodChannel('streak_me/app_settings'),
+        null,
+      ),
+    );
+    final reported = <FlutterErrorDetails>[];
+    final previous = FlutterError.onError;
+    FlutterError.onError = reported.add;
+    addTearDown(() => FlutterError.onError = previous);
+
+    final definitions = [_made(schedule: const DailySchedule(1))];
+    await _pumpWithRuns(
+      tester,
+      definitions: definitions,
+      runs: [_startedRun(definitions.single.id, DateTime.utc(2026, 3, 4))],
+      checkIns: [],
+      now: DateTime.utc(2026, 3, 4, 9),
+      pickCheckInPhoto: (source) async {
+        throw PlatformException(code: 'camera_access_denied');
+      },
+    );
+    await _settle(tester);
+    await tester.tap(find.text('Active'));
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('check-in-run-1')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('checkInCamera')));
+    await _settle(tester);
+
+    expect(find.text('Allow camera access to add a photo.'), findsOneWidget);
+    expect(opened, isTrue);
+    expect(reported, isEmpty);
+  });
+
   testWidgets('a failed check-in save removes the new photo file', (
     tester,
   ) async {
@@ -2744,4 +2823,23 @@ class _GrantAndroid extends AndroidFlutterLocalNotificationsPlugin {
 
   @override
   Future<bool?> areNotificationsEnabled() async => enabled;
+}
+
+class _SwitchAndroid extends AndroidFlutterLocalNotificationsPlugin {
+  final calls = <String>[];
+
+  @override
+  Future<bool?> areNotificationsEnabled() async => false;
+
+  @override
+  Future<bool?> requestNotificationsPermission() async {
+    calls.add('notifications');
+    return true;
+  }
+
+  @override
+  Future<bool?> requestExactAlarmsPermission() async {
+    calls.add('exact');
+    return true;
+  }
 }
