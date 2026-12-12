@@ -1,8 +1,11 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' show pi;
 import 'dart:typed_data';
+import 'dart:ui' show ImageFilter;
 
 import 'package:fl_chart/fl_chart.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
@@ -390,6 +393,7 @@ class _StreakAppState extends State<StreakApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Streakme',
+      debugShowCheckedModeBanner: false,
       theme: streakTheme(_theme),
       home: _StreakHome(
         loadDefinitions: widget.loadDefinitions,
@@ -579,7 +583,7 @@ class _StreakHomeState extends State<_StreakHome>
       await save(next);
     } catch (error, stackTrace) {
       if (mounted && _saveError == null) {
-        setState(() => _saveError = 'Preferences could not be saved.');
+        setState(() => _saveError = 'Settings could not be saved.');
       }
       FlutterError.reportError(
         FlutterErrorDetails(
@@ -604,7 +608,7 @@ class _StreakHomeState extends State<_StreakHome>
       await save(next);
     } catch (error, stackTrace) {
       if (mounted && _saveError == null) {
-        setState(() => _saveError = 'Preferences could not be saved.');
+        setState(() => _saveError = 'Settings could not be saved.');
       }
       FlutterError.reportError(
         FlutterErrorDetails(
@@ -631,7 +635,7 @@ class _StreakHomeState extends State<_StreakHome>
         await showDialog<void>(
           context: context,
           builder: (context) => GlassAlert(
-            content: const Text('Preferences could not be read.'),
+            content: const Text('Settings could not be read.'),
             actions: [
               _leaveIcon(
                 context,
@@ -1093,73 +1097,125 @@ class _StreakHomeState extends State<_StreakHome>
   Widget _scaffold(bool ready) {
     final detailOpen =
         ready && (_openRun() != null || _openFinishedRun() != null);
-    return Scaffold(
-      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
-      floatingActionButton: detailOpen
-          ? null
-          : GlassDisc(
-              buttonKey: const Key('newStreak'),
-              tooltip: 'New streak',
-              onPressed: ready ? _openForm : null,
+    return _GlassPage(
+      extendBody: true,
+      body: BackdropGroup(
+        child: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              _header(),
+              Expanded(child: ready ? _readyBody() : _waitingBody()),
+            ],
+          ),
+        ),
+      ),
+      bottomNavigationBar: _bottomBar(ready: ready, detailOpen: detailOpen),
+    );
+  }
+
+  Widget _header() {
+    final text = Theme.of(context).textTheme;
+    final palette = StreakPalette.of(context);
+    final now = _now();
+    final dark = _settings?.theme == ThemePreference.dark;
+    final canTheme = _settings != null && widget.saveSettings != null;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 16, 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _longDate(now).toUpperCase(),
+                  style: text.labelSmall?.copyWith(color: palette.muted),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  _greeting(now),
+                  style: text.headlineMedium,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
             ),
-      appBar: ready
-          ? AppBar(
-              centerTitle: false,
-              titleSpacing: 0,
-              title: Row(
-                children: [
-                  const Padding(
-                    padding: EdgeInsets.only(left: 16),
-                    child: Text('Streakme'),
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    tooltip: 'Dark theme',
-                    onPressed: _settings == null || widget.saveSettings == null
-                        ? null
-                        : () => _saveTheme(
-                            _settings!.theme == ThemePreference.dark
-                                ? ThemePreference.light
-                                : ThemePreference.dark,
-                          ),
-                    icon: Icon(
-                      _settings?.theme == ThemePreference.dark
-                          ? Icons.nightlight
-                          : Icons.light_mode,
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Preferences',
-                    onPressed: widget.loadSettings == null
-                        ? null
-                        : () => _openPreferences(firstRun: false),
-                    icon: const Icon(Icons.settings),
-                  ),
-                ],
-              ),
-              bottom: TabBar(
+          ),
+          GlassIconButton(
+            tooltip: dark ? 'Light theme' : 'Dark theme',
+            icon: dark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+            onPressed: canTheme
+                ? () => _saveTheme(
+                    dark ? ThemePreference.light : ThemePreference.dark,
+                  )
+                : null,
+          ),
+          const SizedBox(width: 8),
+          GlassIconButton(
+            tooltip: 'Settings',
+            icon: Icons.tune_rounded,
+            onPressed: widget.loadSettings == null
+                ? null
+                : () => _openPreferences(firstRun: false),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _bottomBar({required bool ready, required bool detailOpen}) {
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+        child: Row(
+          children: [
+            Expanded(
+              child: _TabPill(
                 controller: _tabs,
-                labelColor: Theme.of(context).colorScheme.onSurface,
-                unselectedLabelColor: Theme.of(context).colorScheme.onSurface
-                    .withValues(alpha: 0.38),
-                indicatorColor: Theme.of(context).colorScheme.onSurface,
+                enabled: ready,
                 tabs: const [
-                  Tab(text: 'My Streaks'),
-                  Tab(text: 'Active'),
-                  Tab(text: 'Finished'),
+                  (Icons.local_fire_department_rounded, 'Streaks'),
+                  (Icons.bolt_rounded, 'Active'),
+                  (Icons.history_rounded, 'History'),
                 ],
               ),
-            )
-          : AppBar(title: const Text('My Streaks')),
-      body: ready ? _readyBody() : _waitingBody(),
+            ),
+            if (!detailOpen) ...[
+              const SizedBox(width: 12),
+              _NewStreakButton(onPressed: ready ? _openForm : null),
+            ],
+          ],
+        ),
+      ),
     );
   }
 
   Widget _waitingBody() {
-    final message = _load == _HomeLoad.failed
-        ? 'The saved streaks could not be read.'
-        : 'Loading streaks';
-    return Center(child: Text(message));
+    if (_load == _HomeLoad.failed) {
+      return const _EmptyState(
+        icon: Icons.error_outline_rounded,
+        tone: GlassTint.failure,
+        title: 'Something went wrong',
+        message: 'The saved streaks could not be read.',
+      );
+    }
+    return const Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox.square(
+            dimension: 28,
+            child: CircularProgressIndicator(strokeWidth: 3),
+          ),
+          SizedBox(height: 16),
+          Text('Loading streaks'),
+        ],
+      ),
+    );
   }
 
   Widget _readyBody() {
@@ -1167,11 +1223,8 @@ class _StreakHomeState extends State<_StreakHome>
       children: [
         if (_saveError != null)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-            child: Text(
-              _saveError!,
-              style: const TextStyle(color: StreakColors.paleOrange),
-            ),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: _Banner(message: _saveError!),
           ),
         Expanded(
           child: TabBarView(
@@ -1183,74 +1236,128 @@ class _StreakHomeState extends State<_StreakHome>
     );
   }
 
+  EdgeInsets _listPadding() => EdgeInsets.fromLTRB(
+    16,
+    4,
+    16,
+    120 + MediaQuery.viewPaddingOf(context).bottom,
+  );
+
   Widget _definitionList() {
     final listed = newestFirst([
       for (final definition in _definitions)
         if (definition.deletedAt == null) definition,
     ], _runs);
     if (listed.isEmpty) {
-      return const Center(child: Text('No streaks yet.'));
+      return const _EmptyState(
+        icon: Icons.local_fire_department_rounded,
+        title: 'No streaks yet',
+        message: 'Tap + to set up your first one.',
+      );
     }
-    return ListView.builder(
-      padding: const EdgeInsets.only(bottom: 128),
+    return ListView.separated(
+      padding: _listPadding(),
       itemCount: listed.length,
+      separatorBuilder: (context, index) => const SizedBox(height: 12),
       itemBuilder: (context, index) {
         final definition = listed[index];
-        final active = _hasActiveRun(definition.id);
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-          child: GlassCard(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _nameRow(
-                        definition.name,
-                        _badgeCount(definition.id, _runs),
-                      ),
-                      if (active) _inProgressLabel(),
-                      Text(_describeSchedule(definition.schedule)),
-                      if (definition.endDate != null)
-                        Text('Ends ${_formatEndDate(definition.endDate!)}'),
-                      for (final line in _statLines(
-                        definition,
-                        _runs,
-                        _today(),
-                      ))
-                        Text(line),
-                    ],
-                  ),
-                ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
+        return _definitionCard(definition, _hasActiveRun(definition.id));
+      },
+    );
+  }
+
+  Widget _definitionCard(Definition definition, bool active) {
+    final text = Theme.of(context).textTheme;
+    final palette = StreakPalette.of(context);
+    final endDate = definition.endDate;
+    return GlassCard(
+      padding: const EdgeInsets.fromLTRB(16, 14, 6, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _StreakMark(active: active),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (!active)
-                      TextButton(
-                        key: ValueKey('start-${definition.id}'),
-                        onPressed: () => _openStart(definition),
-                        child: const Text('Start'),
-                      ),
-                    TextButton(
-                      key: ValueKey('edit-${definition.id}'),
-                      onPressed: () => _openEdit(definition),
-                      child: const Text('Edit'),
+                    _nameRow(
+                      definition.name,
+                      _badgeCount(definition.id, _runs),
+                      text.titleMedium,
                     ),
-                    if (!active)
-                      TextButton(
-                        key: ValueKey('delete-${definition.id}'),
-                        onPressed: () => _openDelete(definition),
-                        child: const Text('Delete'),
-                      ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _describeSchedule(definition.schedule),
+                      style: text.bodySmall?.copyWith(color: palette.muted),
+                    ),
                   ],
                 ),
+              ),
+              IconButton(
+                key: ValueKey('edit-${definition.id}'),
+                tooltip: 'Edit',
+                onPressed: () => _openEdit(definition),
+                icon: const Icon(Icons.edit_outlined, size: 21),
+              ),
+              if (!active)
+                IconButton(
+                  key: ValueKey('delete-${definition.id}'),
+                  tooltip: 'Delete',
+                  onPressed: () => _openDelete(definition),
+                  icon: const Icon(Icons.delete_outline_rounded, size: 22),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Padding(
+            padding: const EdgeInsets.only(right: 10),
+            child: _StatRow(stats: _statsFor(definition, _runs, _today())),
+          ),
+          const SizedBox(height: 14),
+          Padding(
+            padding: const EdgeInsets.only(right: 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: endDate == null
+                        ? const _Pill(
+                            icon: Icons.all_inclusive_rounded,
+                            label: 'No end date',
+                          )
+                        : _Pill(
+                            icon: Icons.flag_rounded,
+                            label: 'Ends ${_formatDate(endDate)}',
+                          ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                if (active)
+                  const _Pill(
+                    icon: Icons.bolt_rounded,
+                    label: 'In progress',
+                    tone: GlassTint.success,
+                  )
+                else
+                  FilledButton.icon(
+                    key: ValueKey('start-${definition.id}'),
+                    onPressed: () => _openStart(definition),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 40),
+                      padding: const EdgeInsets.fromLTRB(12, 0, 18, 0),
+                    ),
+                    icon: const Icon(Icons.play_arrow_rounded),
+                    label: const Text('Start'),
+                  ),
               ],
             ),
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 
@@ -1271,104 +1378,234 @@ class _StreakHomeState extends State<_StreakHome>
     });
     final runs = [for (final (_, run) in active) run];
     if (runs.isEmpty) {
-      return const Center(child: Text('No active streaks.'));
+      return const _EmptyState(
+        icon: Icons.bolt_rounded,
+        title: 'Nothing running',
+        message: 'Start one from Streaks and check in here every day.',
+      );
     }
-    return ListView.builder(
-      padding: const EdgeInsets.only(bottom: 128),
+    return ListView.separated(
+      padding: _listPadding(),
       itemCount: runs.length,
+      separatorBuilder: (context, index) => const SizedBox(height: 12),
       itemBuilder: (context, index) {
         final run = runs[index];
-        final definition = _definitionFor(run)!;
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-          child: GlassCard(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _nameRow(
-                        definition.name,
-                        _badgeCount(definition.id, _runs),
-                      ),
-                      Text('Started ${_formatEndDate(run.startDate)}'),
-                      Text('Logged today ${_loggedToday(run)}'),
-                    ],
-                  ),
-                ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    _checkInButton(definition, run),
-                    TextButton(
-                      key: ValueKey('details-${run.id}'),
-                      onPressed: () => setState(() => _openRunId = run.id),
-                      child: const Text('Details'),
-                    ),
-                    _stopButton(definition, run),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        );
+        return _activeCard(_definitionFor(run)!, run);
       },
     );
   }
 
-  Widget _runDetail(Definition definition, Run run) {
-    final goal = run.plannedEndDate ?? definition.endDate;
-    final checkIns = checkInsForRun(run.id, _checkIns);
-    return _detailPane(
-      child: ListView(
-        key: const Key('runDetailList'),
+  Widget _activeCard(Definition definition, Run run) {
+    final text = Theme.of(context).textTheme;
+    final palette = StreakPalette.of(context);
+    return GlassCard(
+      padding: const EdgeInsets.fromLTRB(16, 16, 6, 16),
+      child: Column(
         children: [
-          _detailBack(
-            key: const Key('closeRunDetail'),
-            onPressed: () => setState(() => _openRunId = null),
+          Row(
+            children: [
+              _TodayRing(
+                logged: _loggedToday(run),
+                required: _requiredOn(definition, _today()),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _nameRow(
+                      definition.name,
+                      _badgeCount(definition.id, _runs),
+                      text.titleMedium,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _dayLine(definition, run),
+                      style: text.bodySmall?.copyWith(color: palette.muted),
+                    ),
+                  ],
+                ),
+              ),
+              ?_progressIconButton(run),
+              IconButton(
+                key: ValueKey('details-${run.id}'),
+                tooltip: 'Details',
+                onPressed: () => setState(() => _openRunId = run.id),
+                icon: const Icon(Icons.chevron_right_rounded, size: 28),
+              ),
+            ],
           ),
-          _nameRow(definition.name, run.extensionCount),
-          Text(_describeSchedule(definition.schedule)),
-          Text('Kind: ${_kindWord(runKind(run, definition))}'),
-          Text('Started ${_formatEndDate(run.startDate)}'),
-          if (goal != null) Text('Goal ${_formatEndDate(goal)}'),
-          const SizedBox(height: 16),
-          if (_trackedValueChart(definition, run) case final chart?) ...[
-            chart,
-            const SizedBox(height: 16),
-          ],
-          _progressButton(checkIns),
-          const Text('Check-ins'),
-          if (checkIns.isEmpty)
-            const Text('No check-ins yet.')
-          else
-            for (final checkIn in checkIns)
-              _checkInRecord(checkIn, definition.valueName),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: _checkInButton(definition, run),
-          ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: _stopButton(definition, run),
+          const SizedBox(height: 14),
+          Padding(
+            padding: const EdgeInsets.only(right: 10),
+            child: _runActions(definition, run),
           ),
         ],
       ),
     );
   }
 
-  Widget _detailBack({required Key key, required VoidCallback onPressed}) {
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: IconButton(
-        key: key,
-        tooltip: 'Back',
-        onPressed: onPressed,
-        color: Theme.of(context).colorScheme.onSurface,
-        icon: const Icon(Icons.arrow_back),
-      ),
+  Widget _runActions(Definition definition, Run run) {
+    return Row(
+      children: [
+        Expanded(child: _checkInButton(definition, run)),
+        const SizedBox(width: 10),
+        _stopButton(definition, run),
+      ],
+    );
+  }
+
+  String _dayLine(Definition definition, Run run) {
+    final today = _today();
+    if (_isBeforeCalendarDay(today, run.startDate)) {
+      return 'Starts ${_formatDate(run.startDate)}';
+    }
+    final day = inclusiveDayCount(run.startDate, today);
+    final goal = run.plannedEndDate ?? definition.endDate;
+    if (goal == null || goal.isBefore(run.startDate)) return 'Day $day';
+    final length = inclusiveDayCount(run.startDate, goal);
+    if (day > length) return 'Day $day · Goal reached';
+    return 'Day $day of $length';
+  }
+
+  Widget _runDetail(Definition definition, Run run) {
+    final goal = run.plannedEndDate ?? definition.endDate;
+    final checkIns = checkInsForRun(run.id, _checkIns);
+    final today = _today();
+    final days = _isBeforeCalendarDay(today, run.startDate)
+        ? 0
+        : inclusiveDayCount(run.startDate, today);
+    return _detailView(
+      closeKey: const Key('closeRunDetail'),
+      onClose: () => setState(() => _openRunId = null),
+      definition: definition,
+      run: run,
+      copies: run.extensionCount,
+      days: days,
+      goal: goal,
+      checkIns: checkIns,
+      facts: [
+        ('Type', _kindWord(runKind(run, definition))),
+        ('Started', _formatDate(run.startDate)),
+        if (goal != null) ('Goal', _formatDate(goal)),
+      ],
+      actions: _runActions(definition, run),
+    );
+  }
+
+  Widget _detailView({
+    required Key closeKey,
+    required VoidCallback onClose,
+    required Definition definition,
+    required Run run,
+    required int copies,
+    required int days,
+    required DateTime? goal,
+    required List<CheckIn> checkIns,
+    required List<(String, String)> facts,
+    GlassTint tint = GlassTint.neutral,
+    Widget? status,
+    Widget? actions,
+  }) {
+    final text = Theme.of(context).textTheme;
+    final palette = StreakPalette.of(context);
+    final goalDays = goal == null || goal.isBefore(run.startDate)
+        ? null
+        : inclusiveDayCount(run.startDate, goal);
+    final chart = _trackedValueChart(definition, run);
+    final progress = _progressTile(checkIns);
+    return ListView(
+      key: const Key('runDetailList'),
+      padding: _listPadding(),
+      children: [
+        Row(
+          children: [
+            GlassIconButton(
+              buttonKey: closeKey,
+              tooltip: 'Back',
+              icon: Icons.arrow_back_rounded,
+              onPressed: onClose,
+            ),
+            const Spacer(),
+            ?status,
+          ],
+        ),
+        const SizedBox(height: 16),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _nameRow(definition.name, copies, text.headlineSmall),
+              const SizedBox(height: 4),
+              Text(
+                _describeSchedule(definition.schedule),
+                style: text.bodyMedium?.copyWith(color: palette.muted),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        GlassCard(
+          tint: tint,
+          child: Column(
+            children: [
+              _StatRow(
+                stats: [
+                  (
+                    label: days == 1 ? 'Day' : 'Days',
+                    value: '$days',
+                    semantics: dayLengthPhrase(days),
+                  ),
+                  (
+                    label: 'Check-ins',
+                    value: '${checkIns.length}',
+                    semantics:
+                        '${checkIns.length} ${checkIns.length == 1 ? 'check-in' : 'check-ins'}',
+                  ),
+                  (
+                    label: 'Goal',
+                    value: goalDays == null ? '∞' : '${goalDays}d',
+                    semantics: goalDays == null
+                        ? 'No end date'
+                        : '${dayLengthPhrase(goalDays)} goal',
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              _FactRows(facts: facts),
+            ],
+          ),
+        ),
+        if (actions != null) ...[const SizedBox(height: 16), actions],
+        if (progress != null) ...[const SizedBox(height: 16), progress],
+        if (chart != null) ...[const SizedBox(height: 16), chart],
+        const SizedBox(height: 24),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Text('Check-ins', style: text.titleMedium),
+        ),
+        const SizedBox(height: 8),
+        GlassCard(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          child: checkIns.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  child: Text(
+                    'No check-ins yet.',
+                    style: text.bodyMedium?.copyWith(color: palette.muted),
+                  ),
+                )
+              : Column(
+                  children: [
+                    for (final (index, checkIn) in checkIns.indexed) ...[
+                      if (index > 0) const Divider(height: 1),
+                      _checkInRecord(checkIn, definition.valueName),
+                    ],
+                  ],
+                ),
+        ),
+      ],
     );
   }
 
@@ -1378,11 +1615,41 @@ class _StreakHomeState extends State<_StreakHome>
     final days = chartDaysForRun(run.id, _checkIns);
     for (final day in days) {
       if (day.total != null) {
-        return _TrackedValueChart(
-          valueName: valueName,
-          days: days,
-          checkIns: checkInsForRun(run.id, _checkIns),
-          photoDirectory: widget.photoDirectory,
+        final text = Theme.of(context).textTheme;
+        final palette = StreakPalette.of(context);
+        return GlassCard(
+          padding: const EdgeInsets.fromLTRB(12, 16, 16, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(left: 4),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.show_chart_rounded,
+                      size: 20,
+                      color: palette.accentInk,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${_capitalized(valueName)} per day',
+                        style: text.titleSmall,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              _TrackedValueChart(
+                valueName: valueName,
+                days: days,
+                checkIns: checkInsForRun(run.id, _checkIns),
+                photoDirectory: widget.photoDirectory,
+              ),
+            ],
+          ),
         );
       }
     }
@@ -1390,27 +1657,40 @@ class _StreakHomeState extends State<_StreakHome>
   }
 
   Widget _stopButton(Definition definition, Run run) {
-    final extendable = runKind(run, definition) == RunKind.extendable;
-    return TextButton(
+    final palette = StreakPalette.of(context);
+    final kind = runKind(run, definition);
+    final extendable = kind == RunKind.extendable;
+    return IconButton(
       key: ValueKey('stop-${run.id}'),
+      tooltip: extendable ? 'Finish' : 'Stop',
       onPressed: () => _openStop(definition, run),
-      child: Text(extendable ? 'Finish' : 'Stop'),
+      style: IconButton.styleFrom(
+        fixedSize: const Size.square(48),
+        foregroundColor: kind == RunKind.finite
+            ? palette.dangerInk
+            : palette.ink,
+        side: BorderSide(color: palette.muted.withValues(alpha: 0.35)),
+      ),
+      icon: Icon(extendable ? Icons.flag_rounded : Icons.stop_rounded),
     );
   }
 
   Widget _checkInButton(Definition definition, Run run) {
+    final palette = StreakPalette.of(context);
     final finishedSingle =
         _awaitsSingleLogToday(definition, _today()) && _loggedToday(run) >= 1;
-    return TextButton(
+    return FilledButton.icon(
       key: ValueKey('check-in-${run.id}'),
       onPressed: finishedSingle ? null : () => _openLog(definition, run),
-      style: finishedSingle
-          ? TextButton.styleFrom(
-              foregroundColor: Theme.of(context).colorScheme.onSurface,
-              disabledForegroundColor: Theme.of(context).colorScheme.onSurface,
-            )
-          : null,
-      child: Text(finishedSingle ? '✅👌' : 'Check-in'),
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(0, 48),
+        disabledBackgroundColor: palette.accentSoft,
+        disabledForegroundColor: palette.accentInk,
+      ),
+      icon: Icon(
+        finishedSingle ? Icons.check_circle_rounded : Icons.add_task_rounded,
+      ),
+      label: Text(finishedSingle ? 'Done for today' : 'Check in'),
     );
   }
 
@@ -1435,46 +1715,61 @@ class _StreakHomeState extends State<_StreakHome>
       });
     final runs = [for (final (_, run) in indexed) run];
     if (runs.isEmpty) {
-      return const Center(child: Text('No finished streaks.'));
+      return const _EmptyState(
+        icon: Icons.history_rounded,
+        title: 'Nothing finished yet',
+        message: 'Completed and stopped runs will be kept here.',
+      );
     }
-    return ListView.builder(
-      padding: const EdgeInsets.only(bottom: 128),
+    return ListView.separated(
+      padding: _listPadding(),
       itemCount: runs.length,
+      separatorBuilder: (context, index) => const SizedBox(height: 12),
       itemBuilder: (context, index) {
         final run = runs[index];
-        final definition = _definitionFor(run)!;
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-          child: GlassCard(
-            tint: switch (run.outcome) {
-              RunOutcome.succeeded => GlassTint.success,
-              RunOutcome.failed => GlassTint.failure,
-              _ => GlassTint.neutral,
-            },
-            child: Row(
+        return _finishedCard(_definitionFor(run)!, run);
+      },
+    );
+  }
+
+  Widget _finishedCard(Definition definition, Run run) {
+    final text = Theme.of(context).textTheme;
+    final palette = StreakPalette.of(context);
+    return GlassCard(
+      tint: _outcomeTint(run),
+      padding: const EdgeInsets.fromLTRB(16, 14, 6, 14),
+      child: Row(
+        children: [
+          _OutcomeMark(outcome: run.outcome),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _nameRow(definition.name, _finishedCopies(run)),
-                      _finishedOutcome(run),
-                      Text('Started ${_formatEndDate(run.startDate)}'),
-                      Text('Ended ${_formatEndDate(run.endedOn!)}'),
-                    ],
-                  ),
+                _nameRow(
+                  definition.name,
+                  _finishedCopies(run),
+                  text.titleMedium,
                 ),
-                TextButton(
-                  key: ValueKey('finished-details-${run.id}'),
-                  onPressed: () => setState(() => _openFinishedRunId = run.id),
-                  child: const Text('Details'),
+                const SizedBox(height: 2),
+                Text(
+                  _formatRange(run.startDate, run.endedOn!),
+                  style: text.bodySmall?.copyWith(color: palette.muted),
                 ),
               ],
             ),
           ),
-        );
-      },
+          const SizedBox(width: 8),
+          _finishedOutcome(run),
+          ?_progressIconButton(run),
+          IconButton(
+            key: ValueKey('finished-details-${run.id}'),
+            tooltip: 'Details',
+            onPressed: () => setState(() => _openFinishedRunId = run.id),
+            icon: const Icon(Icons.chevron_right_rounded, size: 28),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1482,40 +1777,23 @@ class _StreakHomeState extends State<_StreakHome>
     final goal = run.plannedEndDate ?? definition.endDate;
     final endedOn = run.endedOn;
     final checkIns = checkInsForRun(run.id, _checkIns);
-    return _detailPane(
-      tint: switch (run.outcome) {
-        RunOutcome.succeeded => GlassTint.success,
-        RunOutcome.failed => GlassTint.failure,
-        _ => GlassTint.neutral,
-      },
-      child: ListView(
-        key: const Key('runDetailList'),
-        children: [
-          _detailBack(
-            key: const Key('closeFinishedDetail'),
-            onPressed: () => setState(() => _openFinishedRunId = null),
-          ),
-          _nameRow(definition.name, _finishedCopies(run)),
-          _finishedOutcome(run),
-          Text(_describeSchedule(definition.schedule)),
-          Text('Kind: ${_kindWord(runKind(run, definition))}'),
-          Text('Started ${_formatEndDate(run.startDate)}'),
-          if (goal != null) Text('Goal ${_formatEndDate(goal)}'),
-          if (endedOn != null) Text('Ended ${_formatEndDate(endedOn)}'),
-          const SizedBox(height: 16),
-          if (_trackedValueChart(definition, run) case final chart?) ...[
-            chart,
-            const SizedBox(height: 16),
-          ],
-          _progressButton(checkIns),
-          const Text('Check-ins'),
-          if (checkIns.isEmpty)
-            const Text('No check-ins yet.')
-          else
-            for (final checkIn in checkIns)
-              _checkInRecord(checkIn, definition.valueName),
-        ],
-      ),
+    return _detailView(
+      closeKey: const Key('closeFinishedDetail'),
+      onClose: () => setState(() => _openFinishedRunId = null),
+      definition: definition,
+      run: run,
+      copies: _finishedCopies(run),
+      days: endedOn == null ? 0 : inclusiveDayCount(run.startDate, endedOn),
+      goal: goal,
+      checkIns: checkIns,
+      tint: _outcomeTint(run),
+      status: _finishedOutcome(run),
+      facts: [
+        ('Type', _kindWord(runKind(run, definition))),
+        ('Started', _formatDate(run.startDate)),
+        if (goal != null) ('Goal', _formatDate(goal)),
+        if (endedOn != null) ('Ended', _formatDate(endedOn)),
+      ],
     );
   }
 
@@ -1526,29 +1804,83 @@ class _StreakHomeState extends State<_StreakHome>
     return 0;
   }
 
+  GlassTint _outcomeTint(Run run) => switch (run.outcome) {
+    RunOutcome.succeeded => GlassTint.success,
+    RunOutcome.failed => GlassTint.failure,
+    _ => GlassTint.neutral,
+  };
+
   Widget _finishedOutcome(Run run) {
     final outcome = run.outcome;
     if (outcome == RunOutcome.succeeded) {
-      return _outcomeChip('Success', StreakColors.paleGreen);
+      return const _Pill(label: 'Completed', tone: GlassTint.success);
     }
     if (outcome == RunOutcome.failed) {
-      return _outcomeChip('Failure', StreakColors.paleOrange);
+      return const _Pill(label: 'Missed', tone: GlassTint.failure);
     }
     final endedOn = run.endedOn;
     if (outcome != RunOutcome.endedOpen || endedOn == null) {
       return const SizedBox.shrink();
     }
-    return Text(dayLengthPhrase(inclusiveDayCount(run.startDate, endedOn)));
+    return _Pill(
+      label: dayLengthPhrase(inclusiveDayCount(run.startDate, endedOn)),
+    );
   }
 
-  Widget _progressButton(List<CheckIn> checkIns) {
+  /// A tile on the run detail that opens the first and latest photos.
+  Widget? _progressTile(List<CheckIn> checkIns) {
     final pair = firstAndLastCheckInPhotos(checkIns);
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: TextButton(
-        key: const Key('firstAndLastPhotos'),
-        onPressed: pair == null ? null : () => _showProgress(pair),
-        child: const Text('Show progress so far'),
+    if (pair == null) return null;
+    final text = Theme.of(context).textTheme;
+    final palette = StreakPalette.of(context);
+    final apart = _daysApart(pair.earliest, pair.latest);
+    return GlassCard(
+      key: const Key('firstAndLastPhotos'),
+      tint: GlassTint.success,
+      padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+      onTap: () => _showProgress(pair),
+      child: Row(
+        children: [
+          _ProgressThumbs(
+            earliest: pair.earliest,
+            latest: pair.latest,
+            photoDirectory: widget.photoDirectory,
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Reveal progress so far', style: text.titleSmall),
+                const SizedBox(height: 2),
+                Text(
+                  apart == 0
+                      ? 'First and latest photo'
+                      : 'First and latest photo, ${dayLengthPhrase(apart)} apart',
+                  style: text.bodySmall?.copyWith(color: palette.muted),
+                ),
+              ],
+            ),
+          ),
+          Icon(Icons.auto_awesome_rounded, color: palette.accentInk),
+        ],
+      ),
+    );
+  }
+
+  /// A compact button for a list card, shown only with two photo check-ins.
+  Widget? _progressIconButton(Run run) {
+    final pair = firstAndLastCheckInPhotos(checkInsForRun(run.id, _checkIns));
+    if (pair == null) return null;
+    final palette = StreakPalette.of(context);
+    return IconButton(
+      key: ValueKey('progress-${run.id}'),
+      tooltip: 'Progress so far',
+      onPressed: () => _showProgress(pair),
+      icon: Icon(
+        Icons.auto_awesome_rounded,
+        size: 22,
+        color: palette.accentInk,
       ),
     );
   }
@@ -1558,58 +1890,66 @@ class _StreakHomeState extends State<_StreakHome>
       context: context,
       barrierDismissible: true,
       barrierLabel: 'Close',
-      transitionDuration: const Duration(milliseconds: 320),
+      barrierColor: Theme.of(context).dialogTheme.barrierColor!,
+      transitionDuration: const Duration(milliseconds: 750),
       pageBuilder: (context, animation, secondaryAnimation) {
-        return _ProgressDialogue(
+        return _ProgressReveal(
+          animation: animation,
           earliest: pair.earliest,
           latest: pair.latest,
           photoDirectory: widget.photoDirectory,
         );
       },
-      transitionBuilder: (context, animation, secondaryAnimation, child) {
-        final curved = CurvedAnimation(
-          parent: animation,
-          curve: Curves.easeOutBack,
-        );
-        return FadeTransition(
-          opacity: animation,
-          child: ScaleTransition(
-            scale: Tween<double>(begin: 0.86, end: 1).animate(curved),
-            child: child,
-          ),
-        );
-      },
+      transitionBuilder: (context, animation, secondaryAnimation, child) =>
+          child,
     );
   }
 
   Widget _checkInRecord(CheckIn checkIn, String? valueName) {
-    final line = _checkInLine(checkIn, valueName);
+    final text = Theme.of(context).textTheme;
+    final palette = StreakPalette.of(context);
     final picture = _storedCheckInPhoto(
       checkIn,
       widget.photoDirectory,
       width: 160,
       height: 160,
-      semanticLabel: 'Check-in photo, ${_formatEndDate(checkIn.calendarDay)}',
+      fit: BoxFit.cover,
+      semanticLabel: 'Check-in photo, ${_formatDate(checkIn.calendarDay)}',
     );
-    if (picture == null) return Text(line);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [Text(line), const SizedBox(height: 8), picture],
-    );
-  }
-
-  Widget _outcomeChip(String label, Color color) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: color,
-          borderRadius: const BorderRadius.all(Radius.circular(12)),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-          child: Text(label),
-        ),
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.check_circle_rounded, size: 20, color: palette.accent),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  _formatLongDay(checkIn.calendarDay),
+                  style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                _checkInValue(checkIn, valueName),
+                style: text.bodyMedium?.copyWith(
+                  color: palette.muted,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          if (picture != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 32, top: 12),
+              child: ClipRRect(
+                borderRadius: const BorderRadius.all(Radius.circular(16)),
+                child: picture,
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -1668,7 +2008,7 @@ class _StreakFormState extends State<_StreakForm> {
   void initState() {
     super.initState();
     _pickedStartDate = widget.today;
-    _startDate = TextEditingController(text: _formatEndDate(widget.today));
+    _startDate = TextEditingController(text: _formatDate(widget.today));
     _name.addListener(_onNameEdited);
   }
 
@@ -1751,7 +2091,7 @@ class _StreakFormState extends State<_StreakForm> {
     if (!mounted || picked == null) return;
     setState(() {
       _pickedEndDate = picked;
-      _endDate.text = _formatEndDate(picked);
+      _endDate.text = _formatDate(picked);
       _endDateError = null;
     });
   }
@@ -1785,7 +2125,7 @@ class _StreakFormState extends State<_StreakForm> {
     if (!mounted || picked == null) return;
     setState(() {
       _pickedStartDate = picked;
-      _startDate.text = _formatEndDate(picked);
+      _startDate.text = _formatDate(picked);
       _endDateError = null;
     });
   }
@@ -1997,196 +2337,192 @@ class _StreakFormState extends State<_StreakForm> {
 
   @override
   Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final palette = StreakPalette.of(context);
     final showCount =
         _repeat == _Repeat.daily || _placement == _Placement.anyDays;
-    final available = MediaQuery.sizeOf(context).width - 80;
+    const steps = ['Name', 'Schedule', 'Dates'];
     return GlassAlert(
-      title: const Text('New streak'),
-      content: SizedBox(
-        width: available > 420 ? 420 : available,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('${_step + 1} of 3'),
-            const SizedBox(height: 12),
-            if (_step == 0) ...[
-              TextField(
-                key: const Key('streakName'),
-                controller: _name,
-                focusNode: _nameFocus,
-                decoration: InputDecoration(
-                  labelText: 'I want to focus on...',
-                  errorText: _nameError,
-                ),
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Step ${_step + 1} of 3 · ${steps[_step]}'.toUpperCase(),
+            style: text.labelSmall?.copyWith(color: palette.accentInk),
+          ),
+          const SizedBox(height: 6),
+          const Text('New streak'),
+          const SizedBox(height: 14),
+          _StepBar(step: _step, count: steps.length),
+        ],
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 8),
+          if (_step == 0) ...[
+            TextField(
+              key: const Key('streakName'),
+              controller: _name,
+              focusNode: _nameFocus,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: InputDecoration(
+                labelText: 'Name',
+                hintText: 'Read 20 pages',
+                prefixIcon: const Icon(Icons.edit_note_rounded),
+                errorText: _nameError,
               ),
-              const SizedBox(height: 16),
-              TextField(
-                key: const Key('streakValueName'),
-                controller: _valueName,
-                decoration: const InputDecoration(
-                  labelText: 'Value name (optional)',
-                  helperText: 'Value you wish to track. Minutes - for reading, reps - for push-ups etc. You got the idea🧠',
-                  helperMaxLines: 4,
-                ),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              key: const Key('streakValueName'),
+              controller: _valueName,
+              decoration: const InputDecoration(
+                labelText: 'Track a number (optional)',
+                hintText: 'pages, minutes, reps',
+                prefixIcon: Icon(Icons.show_chart_rounded),
+                helperText:
+                    'Log a value with each check-in and follow it on a chart.',
               ),
-            ] else if (_step == 1) ...[
-              const Text('Schedule'),
-              const SizedBox(height: 8),
-              SegmentedButton<_Repeat>(
+            ),
+          ] else if (_step == 1) ...[
+            const _FieldLabel('Repeats'),
+            SegmentedButton<_Repeat>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: _Repeat.daily, label: Text('Daily')),
+                ButtonSegment(value: _Repeat.weekly, label: Text('Weekly')),
+              ],
+              selected: {_repeat},
+              onSelectionChanged: (selection) {
+                setState(() => _repeat = selection.first);
+              },
+            ),
+            if (_repeat == _Repeat.weekly) ...[
+              const SizedBox(height: 10),
+              SegmentedButton<_Placement>(
                 showSelectedIcon: false,
                 segments: const [
-                  ButtonSegment(value: _Repeat.daily, label: Text('Daily')),
-                  ButtonSegment(value: _Repeat.weekly, label: Text('Weekly')),
+                  ButtonSegment(
+                    value: _Placement.anyDays,
+                    label: Text('Any days'),
+                  ),
+                  ButtonSegment(
+                    value: _Placement.specificDays,
+                    label: Text('Specific days'),
+                  ),
                 ],
-                selected: {_repeat},
+                selected: {_placement},
                 onSelectionChanged: (selection) {
-                  setState(() => _repeat = selection.first);
+                  setState(() => _placement = selection.first);
                 },
               ),
-              if (_repeat == _Repeat.weekly) ...[
-                const SizedBox(height: 16),
-                SegmentedButton<_Placement>(
-                  showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(
-                      value: _Placement.anyDays,
-                      label: Text('Any days'),
-                    ),
-                    ButtonSegment(
-                      value: _Placement.specificDays,
-                      label: Text('Specific days'),
-                    ),
-                  ],
-                  selected: {_placement},
-                  onSelectionChanged: (selection) {
-                    setState(() => _placement = selection.first);
-                  },
-                ),
-              ],
-              if (showCount) ...[
-                const SizedBox(height: 16),
-                _countEditor(
-                  controller: _count,
-                  fieldKey: const Key('streakCount'),
-                  label: _repeat == _Repeat.daily
-                      ? 'Times per day'
-                      : 'Times per week',
-                  errorText: _countError,
-                  floor: 1,
-                  onEdited: () => setState(() => _countError = null),
-                ),
-              ],
-              if (_repeat == _Repeat.weekly &&
-                  _placement == _Placement.specificDays) ...[
-                const SizedBox(height: 16),
-                const Text('Days'),
-                for (final weekday in Weekday.values) _dayRow(weekday),
-                if (_daysError != null)
-                  Text(
-                    _daysError!,
-                    style: const TextStyle(color: StreakColors.paleOrange),
-                  ),
-              ],
-            ] else ...[
-              TextField(
-                key: const Key('streakStartDate'),
-                controller: _startDate,
-                readOnly: true,
-                showCursor: false,
-                enableInteractiveSelection: false,
-                onTap: _pickStartDate,
-                decoration: InputDecoration(
-                  labelText: 'Start date',
-                  suffixIcon: IconButton(
-                    tooltip: 'Choose start date',
-                    onPressed: _pickStartDate,
-                    icon: const Icon(Icons.calendar_today),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                key: const Key('streakEndDate'),
-                controller: _endDate,
-                readOnly: true,
-                showCursor: false,
-                enableInteractiveSelection: false,
-                onTap: _pickEndDate,
-                decoration: InputDecoration(
-                  labelText: 'End date (optional)',
-                  hintText: 'Select a date',
-                  helperText: 'Leave blank for open streak',
-                  errorText: _endDateError,
-                  suffixIcon: IconButton(
-                    tooltip: _pickedEndDate == null
-                        ? 'Choose end date'
-                        : 'Clear end date',
-                    onPressed: _pickedEndDate == null
-                        ? _pickEndDate
-                        : _clearEndDate,
-                    icon: Icon(
-                      _pickedEndDate == null
-                          ? Icons.calendar_today
-                          : Icons.close,
-                    ),
-                  ),
-                ),
-              ),
-              if (_saveError != null) ...[
-                const SizedBox(height: 16),
-                Text(
-                  _saveError!,
-                  style: const TextStyle(color: StreakColors.paleOrange),
-                ),
-              ],
             ],
+            if (showCount) ...[
+              const SizedBox(height: 16),
+              _countEditor(
+                controller: _count,
+                fieldKey: const Key('streakCount'),
+                label: _repeat == _Repeat.daily
+                    ? 'Times per day'
+                    : 'Times per week',
+                errorText: _countError,
+                floor: 1,
+                onEdited: () => setState(() => _countError = null),
+              ),
+            ],
+            if (_repeat == _Repeat.weekly &&
+                _placement == _Placement.specificDays) ...[
+              const SizedBox(height: 16),
+              const _FieldLabel('On these days'),
+              _WeekdayPicker(
+                selected: _dayCounts.keys.toSet(),
+                onToggle: _toggleDay,
+              ),
+              for (final weekday in Weekday.values)
+                if (_dayCounts[weekday] case final controller?) ...[
+                  const SizedBox(height: 10),
+                  _countEditor(
+                    controller: controller,
+                    label: 'Times on ${_weekdayName(weekday)}',
+                    errorText: _dayErrors[weekday],
+                    floor: 1,
+                    onEdited: () => setState(() => _dayErrors.remove(weekday)),
+                  ),
+                ],
+              if (_daysError != null) _ErrorText(_daysError!),
+            ],
+          ] else ...[
+            TextField(
+              key: const Key('streakStartDate'),
+              controller: _startDate,
+              readOnly: true,
+              showCursor: false,
+              enableInteractiveSelection: false,
+              onTap: _pickStartDate,
+              decoration: InputDecoration(
+                labelText: 'Start date',
+                prefixIcon: const Icon(Icons.play_circle_outline_rounded),
+                suffixIcon: IconButton(
+                  tooltip: 'Choose start date',
+                  onPressed: _pickStartDate,
+                  icon: const Icon(Icons.calendar_month_rounded),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              key: const Key('streakEndDate'),
+              controller: _endDate,
+              readOnly: true,
+              showCursor: false,
+              enableInteractiveSelection: false,
+              onTap: _pickEndDate,
+              decoration: InputDecoration(
+                labelText: 'End date (optional)',
+                hintText: 'No end date',
+                helperText: 'Leave it empty to keep the streak open-ended.',
+                prefixIcon: const Icon(Icons.flag_outlined),
+                errorText: _endDateError,
+                suffixIcon: IconButton(
+                  tooltip: _pickedEndDate == null
+                      ? 'Choose end date'
+                      : 'Clear end date',
+                  onPressed: _pickedEndDate == null
+                      ? _pickEndDate
+                      : _clearEndDate,
+                  icon: Icon(
+                    _pickedEndDate == null
+                        ? Icons.calendar_month_rounded
+                        : Icons.close_rounded,
+                  ),
+                ),
+              ),
+            ),
+            if (_saveError != null) _ErrorText(_saveError!),
           ],
-        ),
+        ],
+      ),
+      leadingAction: _leaveIcon(
+        context,
+        back: _step != 0,
+        onPressed: _saving
+            ? null
+            : () {
+                if (_step == 0) {
+                  Navigator.of(context).pop();
+                } else {
+                  setState(() => _step -= 1);
+                }
+              },
       ),
       actions: [
-        _leaveIcon(
-          context,
-          back: _step != 0,
-          onPressed: _saving
-              ? null
-              : () {
-                  if (_step == 0) {
-                    Navigator.of(context).pop();
-                  } else {
-                    setState(() => _step -= 1);
-                  }
-                },
-        ),
         FilledButton(
           key: const Key('saveStreak'),
           onPressed: _saving ? null : _forward,
           child: Text(_step == 2 ? 'Create' : 'Next'),
         ),
-      ],
-    );
-  }
-
-  Widget _dayRow(Weekday weekday) {
-    final selected = _dayCounts.containsKey(weekday);
-    final controller = _dayCounts[weekday];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        CheckboxListTile(
-          contentPadding: EdgeInsets.zero,
-          value: selected,
-          title: Text(_weekdayName(weekday)),
-          onChanged: (value) => _toggleDay(weekday, value ?? false),
-        ),
-        if (selected && controller != null)
-          _countEditor(
-            controller: controller,
-            label: 'Times on ${_weekdayName(weekday)}',
-            errorText: _dayErrors[weekday],
-            floor: 1,
-            onEdited: () => setState(() => _dayErrors.remove(weekday)),
-          ),
       ],
     );
   }
@@ -2197,26 +2533,10 @@ Widget _leaveIcon(
   required bool back,
   required VoidCallback? onPressed,
 }) {
-  final type = Theme.of(context).colorScheme.onSurface;
   return IconButton(
     tooltip: back ? 'Back' : 'Close',
     onPressed: onPressed,
-    style: IconButton.styleFrom(
-      foregroundColor: type,
-      disabledForegroundColor: type.withValues(alpha: 0.38),
-    ),
-    icon: Icon(back ? Icons.arrow_back : Icons.close),
-  );
-}
-
-Widget _detailPane({
-  required Widget child,
-  GlassTint tint = GlassTint.neutral,
-  EdgeInsetsGeometry padding = const EdgeInsets.fromLTRB(8, 4, 16, 16),
-}) {
-  return Padding(
-    padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-    child: GlassCard(tint: tint, padding: padding, child: child),
+    icon: Icon(back ? Icons.arrow_back_rounded : Icons.close_rounded),
   );
 }
 
@@ -2455,106 +2775,114 @@ class _EditStreakFormState extends State<_EditStreakForm> {
 
   @override
   Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final palette = StreakPalette.of(context);
     final definition = widget.definition;
     final schedule = definition.schedule;
     final locked = widget.scheduleLocked;
     final showCount = !locked && schedule is! WeeklySpecificDaysSchedule;
     final count = _count;
-    return Scaffold(
+    final endDate = definition.endDate;
+    final valueName = definition.valueName;
+    return _GlassPage(
       appBar: AppBar(title: const Text('Edit streak')),
-      body: _detailPane(
-        padding: const EdgeInsets.all(16),
-        child: ListView(
-          children: [
-            TextField(
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        children: [
+          GlassCard(
+            child: TextField(
               key: const Key('editStreakName'),
               controller: _name,
               focusNode: _nameFocus,
+              textCapitalization: TextCapitalization.sentences,
               decoration: InputDecoration(
-                labelText: 'I want to focus on...',
+                labelText: 'Name',
+                prefixIcon: const Icon(Icons.edit_note_rounded),
                 errorText: _nameError,
               ),
             ),
-            const SizedBox(height: 16),
-            const Text('Schedule'),
-            const SizedBox(height: 8),
-            if (locked) ...[
-              Text(_describeSchedule(schedule)),
-              const SizedBox(height: 8),
-              const Text("The schedule can't change while a run is active."),
-            ] else
-              Text(_shapeWords(schedule)),
-            if (showCount && count != null) ...[
-              const SizedBox(height: 16),
-              _countEditor(
-                controller: count,
-                fieldKey: const Key('editStreakCount'),
-                label: schedule is DailySchedule
-                    ? 'Times per day'
-                    : 'Times per week',
-                errorText: _countError,
-                floor: _floorFor(null),
-                onEdited: () => setState(() => _countError = null),
+          ),
+          const SizedBox(height: 12),
+          GlassCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const _FieldLabel('Schedule'),
+                if (locked) ...[
+                  Text(_describeSchedule(schedule), style: text.titleSmall),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Icon(Icons.lock_rounded, size: 18, color: palette.muted),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          "The schedule can't change while a run is active.",
+                          style: text.bodySmall?.copyWith(color: palette.muted),
+                        ),
+                      ),
+                    ],
+                  ),
+                ] else
+                  Text(_shapeWords(schedule), style: text.titleSmall),
+                if (showCount && count != null) ...[
+                  const SizedBox(height: 14),
+                  _countEditor(
+                    controller: count,
+                    fieldKey: const Key('editStreakCount'),
+                    label: schedule is DailySchedule
+                        ? 'Times per day'
+                        : 'Times per week',
+                    errorText: _countError,
+                    floor: _floorFor(null),
+                    onEdited: () => setState(() => _countError = null),
+                  ),
+                ],
+                if (!locked && schedule is WeeklySpecificDaysSchedule) ...[
+                  const SizedBox(height: 14),
+                  _WeekdayPicker(
+                    selected: _dayCounts.keys.toSet(),
+                    onToggle: _toggleDay,
+                  ),
+                  for (final weekday in Weekday.values)
+                    if (_dayCounts[weekday] case final controller?) ...[
+                      const SizedBox(height: 10),
+                      _countEditor(
+                        controller: controller,
+                        label: 'Times on ${_weekdayName(weekday)}',
+                        errorText: _dayErrors[weekday],
+                        floor: _floorFor(weekday),
+                        onEdited: () =>
+                            setState(() => _dayErrors.remove(weekday)),
+                      ),
+                    ],
+                  if (_daysError != null) _ErrorText(_daysError!),
+                ],
+              ],
+            ),
+          ),
+          if (endDate != null || valueName != null) ...[
+            const SizedBox(height: 12),
+            GlassCard(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: _FactRows(
+                facts: [
+                  if (endDate != null) ('Ends', _formatDate(endDate)),
+                  if (valueName != null) ('Tracks', valueName),
+                ],
               ),
-            ],
-            if (!locked && schedule is WeeklySpecificDaysSchedule) ...[
-              const SizedBox(height: 16),
-              const Text('Days'),
-              for (final weekday in Weekday.values) _dayRow(weekday),
-              if (_daysError != null)
-                Text(
-                  _daysError!,
-                  style: const TextStyle(color: StreakColors.paleOrange),
-                ),
-            ],
-            if (definition.endDate != null) ...[
-              const SizedBox(height: 16),
-              Text('Ends ${_formatEndDate(definition.endDate!)}'),
-            ],
-            if (definition.valueName != null) ...[
-              const SizedBox(height: 16),
-              Text(definition.valueName!),
-            ],
-            if (_saveError != null) ...[
-              const SizedBox(height: 16),
-              Text(
-                _saveError!,
-                style: const TextStyle(color: StreakColors.paleOrange),
-              ),
-            ],
-            const SizedBox(height: 24),
-            FilledButton(
-              key: const Key('saveStreakEdit'),
-              onPressed: _saving ? null : _submit,
-              child: const Text('Save'),
             ),
           ],
+          if (_saveError != null) _ErrorText(_saveError!),
+        ],
+      ),
+      bottomNavigationBar: _BottomAction(
+        child: FilledButton(
+          key: const Key('saveStreakEdit'),
+          onPressed: _saving ? null : _submit,
+          child: const Text('Save changes'),
         ),
       ),
-    );
-  }
-
-  Widget _dayRow(Weekday weekday) {
-    final selected = _dayCounts.containsKey(weekday);
-    final controller = _dayCounts[weekday];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        CheckboxListTile(
-          contentPadding: EdgeInsets.zero,
-          value: selected,
-          title: Text(_weekdayName(weekday)),
-          onChanged: (value) => _toggleDay(weekday, value ?? false),
-        ),
-        if (selected && controller != null)
-          _countEditor(
-            controller: controller,
-            label: 'Times on ${_weekdayName(weekday)}',
-            errorText: _dayErrors[weekday],
-            floor: _floorFor(weekday),
-            onEdited: () => setState(() => _dayErrors.remove(weekday)),
-          ),
-      ],
     );
   }
 }
@@ -2607,7 +2935,7 @@ class _StartRunFormState extends State<_StartRunForm> {
     if (!mounted || picked == null) return;
     setState(() {
       _pickedStartDate = picked;
-      _startDate.text = _formatEndDate(picked);
+      _startDate.text = _formatDate(picked);
       _dateError = null;
     });
   }
@@ -2621,7 +2949,7 @@ class _StartRunFormState extends State<_StartRunForm> {
     if (!mounted || picked == null) return;
     setState(() {
       _pickedTime = picked;
-      _notificationTime.text = _formatTime(picked);
+      _notificationTime.text = _formatTime(context, picked);
     });
   }
 
@@ -2671,65 +2999,91 @@ class _StartRunFormState extends State<_StartRunForm> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Start')),
-      body: _detailPane(
-        padding: const EdgeInsets.all(16),
-        child: ListView(
-          children: [
-            Text(widget.definition.name),
-            const SizedBox(height: 16),
-            TextField(
-              key: const Key('startDate'),
-              controller: _startDate,
-              readOnly: true,
-              showCursor: false,
-              enableInteractiveSelection: false,
-              onTap: _pickStartDate,
-              decoration: InputDecoration(
-                labelText: 'Start date',
-                hintText: 'Select a date',
-                errorText: _dateError,
-                suffixIcon: IconButton(
-                  tooltip: 'Choose start date',
-                  onPressed: _pickStartDate,
-                  icon: const Icon(Icons.calendar_today),
+    final text = Theme.of(context).textTheme;
+    final palette = StreakPalette.of(context);
+    return _GlassPage(
+      appBar: AppBar(title: const Text('Start streak')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        children: [
+          GlassCard(
+            child: Row(
+              children: [
+                const _StreakMark(active: true),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(widget.definition.name, style: text.titleMedium),
+                      const SizedBox(height: 2),
+                      Text(
+                        _describeSchedule(widget.definition.schedule),
+                        style: text.bodySmall?.copyWith(color: palette.muted),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
+              ],
             ),
-            const SizedBox(height: 16),
-            TextField(
-              key: const Key('notificationTime'),
-              controller: _notificationTime,
-              readOnly: true,
-              showCursor: false,
-              enableInteractiveSelection: false,
-              onTap: _pickNotificationTime,
-              decoration: InputDecoration(
-                labelText: 'Notification time',
-                helperText: "Optional. This works only if you let this app send notifications. Still a good idea, so you don't miss a check-in by accident.",
-                helperMaxLines: 4,
-                suffixIcon: IconButton(
-                  tooltip: 'Choose notification time',
-                  onPressed: _pickNotificationTime,
-                  icon: const Icon(Icons.schedule),
+          ),
+          const SizedBox(height: 12),
+          GlassCard(
+            child: Column(
+              children: [
+                TextField(
+                  key: const Key('startDate'),
+                  controller: _startDate,
+                  readOnly: true,
+                  showCursor: false,
+                  enableInteractiveSelection: false,
+                  onTap: _pickStartDate,
+                  decoration: InputDecoration(
+                    labelText: 'Start date',
+                    hintText: 'Pick a day',
+                    prefixIcon: const Icon(Icons.play_circle_outline_rounded),
+                    errorText: _dateError,
+                    suffixIcon: IconButton(
+                      tooltip: 'Choose start date',
+                      onPressed: _pickStartDate,
+                      icon: const Icon(Icons.calendar_month_rounded),
+                    ),
+                  ),
                 ),
-              ),
+                const SizedBox(height: 14),
+                TextField(
+                  key: const Key('notificationTime'),
+                  controller: _notificationTime,
+                  readOnly: true,
+                  showCursor: false,
+                  enableInteractiveSelection: false,
+                  onTap: _pickNotificationTime,
+                  decoration: InputDecoration(
+                    labelText: 'Reminder (optional)',
+                    hintText: 'No reminder',
+                    prefixIcon: const Icon(Icons.notifications_none_rounded),
+                    helperText:
+                        "A daily nudge so a check-in doesn't slip by. "
+                        'Needs notification access.',
+                    suffixIcon: IconButton(
+                      tooltip: 'Choose notification time',
+                      onPressed: _pickNotificationTime,
+                      icon: const Icon(Icons.schedule_rounded),
+                    ),
+                  ),
+                ),
+              ],
             ),
-            if (_saveError != null) ...[
-              const SizedBox(height: 16),
-              Text(
-                _saveError!,
-                style: const TextStyle(color: StreakColors.paleOrange),
-              ),
-            ],
-            const SizedBox(height: 24),
-            FilledButton(
-              key: const Key('saveRun'),
-              onPressed: _saving ? null : _submit,
-              child: const Text('Save'),
-            ),
-          ],
+          ),
+          if (_saveError != null) _ErrorText(_saveError!),
+        ],
+      ),
+      bottomNavigationBar: _BottomAction(
+        child: FilledButton.icon(
+          key: const Key('saveRun'),
+          onPressed: _saving ? null : _submit,
+          icon: const Icon(Icons.play_arrow_rounded),
+          label: const Text('Start streak'),
         ),
       ),
     );
@@ -2944,96 +3298,114 @@ class _LogCheckInFormState extends State<_LogCheckInForm> {
 
   @override
   Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final palette = StreakPalette.of(context);
     final valueName = widget.definition.valueName;
     final beforeStart = _beforeStart;
+    final preview = _preview;
     return GlassAlert(
-      title: const Text('Check-in'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(widget.definition.name),
-            const SizedBox(height: 16),
-            Text(_formatEndDate(_today())),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                TextButton(
-                  key: const Key('checkInCamera'),
-                  onPressed: _busy
-                      ? null
-                      : () => _pick(CheckInPhotoSource.camera),
-                  child: const Text('Camera'),
-                ),
-                TextButton(
-                  key: const Key('checkInLibrary'),
-                  onPressed: _busy
-                      ? null
-                      : () => _pick(CheckInPhotoSource.library),
-                  child: const Text('Library'),
-                ),
-              ],
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            _formatLongDay(_today()).toUpperCase(),
+            style: text.labelSmall?.copyWith(color: palette.accentInk),
+          ),
+          const SizedBox(height: 6),
+          Text(widget.definition.name),
+        ],
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 8),
+          if (beforeStart) ...[
+            _Banner(
+              icon: Icons.schedule_rounded,
+              tone: GlassTint.neutral,
+              message:
+                  'This run starts on ${_formatDate(widget.run.startDate)}.',
             ),
-            if (_photoError != null) ...[
-              const SizedBox(height: 16),
-              Text(
-                _photoError!,
-                style: const TextStyle(color: StreakColors.paleOrange),
+            const SizedBox(height: 14),
+          ],
+          if (valueName != null) ...[
+            TextField(
+              key: const Key('checkInValue'),
+              controller: _value,
+              focusNode: _valueFocus,
+              keyboardType: const TextInputType.numberWithOptions(
+                signed: true,
+                decimal: true,
               ),
-            ],
-            if (_preview != null) ...[
-              const SizedBox(height: 16),
-              Image.memory(
+              decoration: InputDecoration(
+                labelText: _capitalized(valueName),
+                prefixIcon: const Icon(Icons.tag_rounded),
+                errorText: _valueError,
+              ),
+              onChanged: (_) {
+                if (_valueError != null) setState(() => _valueError = null);
+              },
+            ),
+            const SizedBox(height: 18),
+          ],
+          const _FieldLabel('Photo (optional)'),
+          if (preview != null) ...[
+            ClipRRect(
+              borderRadius: const BorderRadius.all(Radius.circular(16)),
+              child: Image.memory(
                 key: const Key('checkInPhotoPreview'),
-                Uint8List.fromList(_preview!.bytes),
-                height: 120,
-                fit: BoxFit.contain,
+                Uint8List.fromList(preview.bytes),
+                height: 160,
+                width: double.infinity,
+                fit: BoxFit.cover,
                 semanticLabel: 'Selected check-in photo',
                 errorBuilder: (context, error, stackTrace) =>
                     const SizedBox.shrink(),
               ),
-            ],
-            if (beforeStart) ...[
-              const SizedBox(height: 16),
-              Text(
-                'This run starts on ${_formatEndDate(widget.run.startDate)}.',
-              ),
-            ],
-            if (valueName != null) ...[
-              const SizedBox(height: 16),
-              TextField(
-                key: const Key('checkInValue'),
-                controller: _value,
-                focusNode: _valueFocus,
-                keyboardType: const TextInputType.numberWithOptions(
-                  signed: true,
-                  decimal: true,
-                ),
-                decoration: InputDecoration(
-                  labelText: valueName,
-                  errorText: _valueError,
-                ),
-                onChanged: (_) {
-                  if (_valueError != null) setState(() => _valueError = null);
-                },
-              ),
-            ],
-            if (_saveError != null) ...[
-              const SizedBox(height: 16),
-              Text(
-                _saveError!,
-                style: const TextStyle(color: StreakColors.paleOrange),
-              ),
-            ],
+            ),
+            const SizedBox(height: 10),
           ],
-        ),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: const Key('checkInCamera'),
+                  onPressed: _busy
+                      ? null
+                      : () => _pick(CheckInPhotoSource.camera),
+                  icon: const Icon(Icons.photo_camera_outlined),
+                  label: const Text('Camera'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: const Key('checkInLibrary'),
+                  onPressed: _busy
+                      ? null
+                      : () => _pick(CheckInPhotoSource.library),
+                  icon: const Icon(Icons.photo_library_outlined),
+                  label: const Text('Gallery'),
+                ),
+              ),
+            ],
+          ),
+          if (_photoError != null) _ErrorText(_photoError!),
+          if (_saveError != null) _ErrorText(_saveError!),
+        ],
+      ),
+      leadingAction: _leaveIcon(
+        context,
+        back: false,
+        onPressed: _saving ? null : () => Navigator.of(context).pop(),
       ),
       actions: [
-        FilledButton(
+        FilledButton.icon(
           key: const Key('saveCheckIn'),
           onPressed: _busy ? null : _submit,
-          child: const Text('Done'),
+          icon: const Icon(Icons.check_rounded),
+          label: const Text('Save'),
         ),
       ],
     );
@@ -3093,35 +3465,35 @@ class _DeleteDialogueState extends State<_DeleteDialogue> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = StreakPalette.of(context);
     return GlassAlert(
+      icon: Icons.delete_outline_rounded,
+      tone: GlassTint.failure,
       title: const Text('Delete this streak?'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '"${widget.definition.name}" leaves My Streaks and can\'t be '
-            'restored. Its finished runs stay in your history.',
+            '“${widget.definition.name}” will be removed from Streaks. This '
+            "can't be undone, but its finished runs stay in History.",
+            style: TextStyle(color: palette.muted),
           ),
-          if (_saveError != null) ...[
-            const SizedBox(height: 16),
-            Text(
-              _saveError!,
-              style: const TextStyle(color: StreakColors.paleOrange),
-            ),
-          ],
+          if (_saveError != null) _ErrorText(_saveError!),
         ],
       ),
       actions: [
         TextButton(
           onPressed: _saving ? null : () => Navigator.of(context).pop(false),
+          style: TextButton.styleFrom(foregroundColor: palette.muted),
           child: const Text('Cancel'),
         ),
         FilledButton(
           key: const Key('confirmDelete'),
           onPressed: _saving ? null : _delete,
           style: FilledButton.styleFrom(
-            backgroundColor: StreakColors.paleOrange,
+            backgroundColor: palette.danger,
+            foregroundColor: Colors.white,
           ),
           child: const Text('Delete'),
         ),
@@ -3195,16 +3567,17 @@ class _StopDialogueState extends State<_StopDialogue> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = StreakPalette.of(context);
     final kind = runKind(widget.run, widget.definition);
     final goal = widget.run.plannedEndDate ?? widget.definition.endDate;
     final count = widget.run.extensionCount;
     final explanation = switch (kind) {
       RunKind.open =>
-        'The run ends today. Open streaks don\'t fail, so this won\'t count '
-            'as a failure. You can start it again from My Streaks.',
+        "The run ends today. Open-ended streaks can't fail, so this won't "
+            'count against you. You can start it again from Streaks.',
       RunKind.finite =>
-        'Your goal is ${_formatEndDate(goal!)}. Stopping before then counts '
-            'as a failure. You can start it again from My Streaks.',
+        'Your goal is ${_formatDate(goal!)}. Stopping before then counts as '
+            'missed. You can start it again from Streaks.',
       RunKind.extendable =>
         count > 0
             ? 'You already reached your goal, so it finishes as a success and '
@@ -3213,31 +3586,37 @@ class _StopDialogueState extends State<_StopDialogue> {
     };
     final action = kind == RunKind.extendable ? 'Finish' : 'Stop';
     return GlassAlert(
+      icon: kind == RunKind.extendable
+          ? Icons.flag_rounded
+          : Icons.stop_circle_outlined,
+      tone: switch (kind) {
+        RunKind.open => GlassTint.neutral,
+        RunKind.finite => GlassTint.failure,
+        RunKind.extendable => GlassTint.success,
+      },
       title: Text('$action this streak?'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(explanation),
-          if (_saveError != null) ...[
-            const SizedBox(height: 16),
-            Text(
-              _saveError!,
-              style: const TextStyle(color: StreakColors.paleOrange),
-            ),
-          ],
+          Text(explanation, style: TextStyle(color: palette.muted)),
+          if (_saveError != null) _ErrorText(_saveError!),
         ],
       ),
       actions: [
         TextButton(
           onPressed: _saving ? null : () => Navigator.of(context).pop(false),
+          style: TextButton.styleFrom(foregroundColor: palette.muted),
           child: const Text('Cancel'),
         ),
         FilledButton(
           key: const Key('confirmStop'),
           onPressed: _saving ? null : _stop,
           style: kind == RunKind.finite
-              ? FilledButton.styleFrom(backgroundColor: StreakColors.paleOrange)
+              ? FilledButton.styleFrom(
+                  backgroundColor: palette.danger,
+                  foregroundColor: Colors.white,
+                )
               : null,
           child: Text(action),
         ),
@@ -3315,6 +3694,8 @@ class _FinishDialogueState extends State<_FinishDialogue> {
 
   @override
   Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final palette = StreakPalette.of(context);
     final length = _goalLength(widget.run);
     final stats = _dialogueStats(
       widget.definition,
@@ -3322,41 +3703,73 @@ class _FinishDialogueState extends State<_FinishDialogue> {
       widget.runs,
       _localCalendarDay(widget.now()),
     );
-    final days = length == 1 ? '1 day' : '$length days';
     return PopScope(
       canPop: false,
       child: GlassAlert(
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('You finished ${widget.definition.name}.'),
-              Text(days),
-              Text('Times started ${stats.timesStarted}'),
-              Text('Longest run ${stats.longestRun}'),
-              Text('Times succeeded ${stats.timesSucceeded}'),
-              Text('Times failed ${stats.timesFailed}'),
-              const Text('Keep this streak active?'),
-              const Text(
-                "You can't fail this streak anymore, but if you keep it active you get a +N badge on this streak, even when it finishes.",
-              ),
-              if (_saveError != null) ...[
-                const SizedBox(height: 16),
+        icon: Icons.emoji_events_rounded,
+        tone: GlassTint.success,
+        title: const Text('Goal reached!'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'You finished ${widget.definition.name}.',
+              style: TextStyle(color: palette.muted),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
                 Text(
-                  _saveError!,
-                  style: const TextStyle(color: StreakColors.paleOrange),
+                  dayLengthPhrase(length),
+                  style: text.headlineSmall?.copyWith(
+                    color: palette.accentInk,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'goal complete',
+                  style: text.bodyMedium?.copyWith(color: palette.muted),
                 ),
               ],
-            ],
-          ),
+            ),
+            const SizedBox(height: 14),
+            _StatRow(stats: _statTiles(stats, outcomes: true)),
+            const SizedBox(height: 16),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: palette.faint,
+                borderRadius: const BorderRadius.all(Radius.circular(18)),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Keep this streak active?', style: text.titleSmall),
+                    const SizedBox(height: 4),
+                    Text(
+                      "You can't fail it anymore. Keep it running to earn a "
+                      '+N badge for every extra full goal, even after it '
+                      'finishes.',
+                      style: text.bodySmall?.copyWith(color: palette.muted),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (_saveError != null) _ErrorText(_saveError!),
+          ],
         ),
         actions: [
-          TextButton(
+          OutlinedButton(
             onPressed: _saving
                 ? null
                 : () => _choose(ContinuationChoice.keepActive),
-            child: const Text('Keep it active'),
+            child: const Text('Keep going'),
           ),
           FilledButton(
             onPressed: _saving
@@ -3378,16 +3791,38 @@ String _shapeWords(Schedule schedule) {
   };
 }
 
-List<String> _statLines(Definition definition, List<Run> runs, DateTime today) {
+typedef _Stat = ({String label, String value, String semantics});
+
+List<_Stat> _statsFor(Definition definition, List<Run> runs, DateTime today) {
   final stats = streakStats(definition.id, [
     for (final run in runs) _countedRun(run, today),
   ]);
+  return _statTiles(stats, outcomes: definition.endDate != null);
+}
+
+List<_Stat> _statTiles(StreakStats stats, {required bool outcomes}) {
   return [
-    'Times started ${stats.timesStarted}',
-    'Longest run ${stats.longestRun}',
-    if (definition.endDate != null) ...[
-      'Times succeeded ${stats.timesSucceeded}',
-      'Times failed ${stats.timesFailed}',
+    (
+      label: 'Runs',
+      value: '${stats.timesStarted}',
+      semantics: 'Started ${_timesPhrase(stats.timesStarted)}',
+    ),
+    (
+      label: 'Best',
+      value: '${stats.longestRun}d',
+      semantics: 'Longest run ${dayLengthPhrase(stats.longestRun)}',
+    ),
+    if (outcomes) ...[
+      (
+        label: 'Wins',
+        value: '${stats.timesSucceeded}',
+        semantics: 'Succeeded ${_timesPhrase(stats.timesSucceeded)}',
+      ),
+      (
+        label: 'Misses',
+        value: '${stats.timesFailed}',
+        semantics: 'Missed ${_timesPhrase(stats.timesFailed)}',
+      ),
     ],
   ];
 }
@@ -3459,46 +3894,60 @@ Definition? _definitionIn(List<Definition> definitions, Run run) {
 
 String _describeSchedule(Schedule schedule) {
   return switch (schedule) {
-    DailySchedule(:final dailyCount) =>
-      'Daily, ${_timesPhrase(dailyCount)} per day',
+    DailySchedule(:final dailyCount) => '${_frequency(dailyCount)} a day',
     WeeklyAnyDaysSchedule(:final weeklyCount) =>
-      'Weekly, any days, ${_timesPhrase(weeklyCount)} per week',
+      '${_frequency(weeklyCount)} a week',
     WeeklySpecificDaysSchedule(:final days) =>
-      'Weekly, ${days.map((day) => '${_weekdayName(day.weekday)} ${_timesPhrase(day.requiredCount)}').join(', ')}',
+      days
+          .map(
+            (day) => day.requiredCount == 1
+                ? _weekdayShort(day.weekday)
+                : '${_weekdayShort(day.weekday)} ×${day.requiredCount}',
+          )
+          .join(', '),
   };
 }
 
-Widget _inProgressLabel() {
-  return Padding(
-    padding: const EdgeInsets.symmetric(vertical: 4),
-    child: DecoratedBox(
-      decoration: const BoxDecoration(
-        color: StreakColors.paleGreen,
-        borderRadius: BorderRadius.all(Radius.circular(12)),
-      ),
-      child: const Padding(
-        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-        child: Text('In progress'),
-      ),
-    ),
-  );
+String _frequency(int count) => switch (count) {
+  1 => 'Once',
+  2 => 'Twice',
+  _ => '$count times',
+};
+
+/// How many check-ins [definition] asks for on [day], or null when the
+/// schedule only counts per week.
+int? _requiredOn(Definition definition, DateTime day) {
+  switch (definition.schedule) {
+    case DailySchedule(:final dailyCount):
+      return dailyCount;
+    case WeeklySpecificDaysSchedule(:final days):
+      final weekday = Weekday.values[day.weekday - 1];
+      for (final entry in days) {
+        if (entry.weekday == weekday) return entry.requiredCount;
+      }
+      return 0;
+    case WeeklyAnyDaysSchedule():
+      return null;
+  }
 }
 
 String _kindWord(RunKind kind) {
   return switch (kind) {
-    RunKind.open => 'Open',
-    RunKind.finite => 'Finite',
-    RunKind.extendable => 'Extendable',
+    RunKind.open => 'Open-ended',
+    RunKind.finite => 'Fixed goal',
+    RunKind.extendable => 'Past the goal',
   };
 }
 
-String _checkInLine(CheckIn checkIn, String? valueName) {
-  final day = _formatEndDate(checkIn.calendarDay);
+String _checkInValue(CheckIn checkIn, String? valueName) {
   final value = checkIn.value;
-  if (value == null) return '$day: Done';
-  if (valueName == null) return '$day: $value';
-  return '$day: $value $valueName';
+  if (value == null) return 'Done';
+  if (valueName == null) return '$value';
+  return '$value $valueName';
 }
+
+String _capitalized(String text) =>
+    text.isEmpty ? text : text[0].toUpperCase() + text.substring(1);
 
 String _timesPhrase(int count) => '$count ${count == 1 ? 'time' : 'times'}';
 
@@ -3511,17 +3960,30 @@ int _badgeCount(String definitionId, List<Run> runs) {
   return greatest;
 }
 
-Widget _nameRow(String name, int copies) {
+Widget _nameRow(String name, int copies, [TextStyle? style]) {
   return Row(
     children: [
-      Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis)),
+      Flexible(
+        child: Text(
+          name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: style,
+        ),
+      ),
       if (copies >= 1)
-        Tooltip(
-          message: '+$copies days',
-          triggerMode: TooltipTriggerMode.tap,
-          child: Padding(
-            padding: const EdgeInsets.only(left: 8),
-            child: Text('+$copies'),
+        Padding(
+          padding: const EdgeInsets.only(left: 8),
+          child: Tooltip(
+            message: copies == 1
+                ? 'Goal completed 1 extra time'
+                : 'Goal completed $copies extra times',
+            triggerMode: TooltipTriggerMode.tap,
+            child: _Pill(
+              label: '+$copies',
+              tone: GlassTint.success,
+              dense: true,
+            ),
           ),
         ),
     ],
@@ -3543,41 +4005,767 @@ Widget _countEditor({
 }) {
   final parsed = int.tryParse(controller.text.trim());
   final canDecrease = parsed != null && parsed > floor;
-  return Row(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      IconButton(
-        tooltip: canDecrease
-            ? _countTooltip('Decrease', label)
-            : 'No backing down!',
-        onPressed: canDecrease
-            ? () {
-                controller.text = '${parsed - 1}';
-                onEdited();
-              }
-            : null,
-        icon: const Icon(Icons.remove),
-      ),
-      Expanded(
-        child: TextField(
-          key: fieldKey,
-          controller: controller,
-          keyboardType: TextInputType.number,
-          decoration: InputDecoration(labelText: label, errorText: errorText),
-          onChanged: (_) => onEdited(),
+  return Builder(
+    builder: (context) {
+      final theme = Theme.of(context);
+      final palette = StreakPalette.of(context);
+      final light = theme.brightness == Brightness.light;
+      final stepStyle = IconButton.styleFrom(
+        backgroundColor: palette.faint,
+        fixedSize: const Size.square(40),
+        minimumSize: const Size.square(40),
+      );
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: theme.inputDecorationTheme.fillColor,
+          borderRadius: const BorderRadius.all(Radius.circular(16)),
+          border: Border.all(
+            color: errorText != null
+                ? palette.danger
+                : (light ? palette.glassRim : palette.faint),
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      label,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    if (errorText != null)
+                      Text(
+                        errorText,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: palette.dangerInk,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: canDecrease
+                    ? _countTooltip('Decrease', label)
+                    : 'No backing down!',
+                onPressed: canDecrease
+                    ? () {
+                        controller.text = '${parsed - 1}';
+                        onEdited();
+                      }
+                    : null,
+                style: stepStyle,
+                icon: const Icon(Icons.remove_rounded),
+              ),
+              SizedBox(
+                width: 52,
+                child: TextField(
+                  key: fieldKey,
+                  controller: controller,
+                  keyboardType: TextInputType.number,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.titleMedium,
+                  decoration: const InputDecoration(
+                    filled: false,
+                    isDense: true,
+                    contentPadding: EdgeInsets.symmetric(vertical: 8),
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    errorBorder: InputBorder.none,
+                    focusedErrorBorder: InputBorder.none,
+                    disabledBorder: InputBorder.none,
+                  ),
+                  onChanged: (_) => onEdited(),
+                ),
+              ),
+              IconButton(
+                tooltip: _countTooltip('Increase', label),
+                onPressed: () {
+                  final next = parsed != null && parsed > 0
+                      ? parsed + 1
+                      : floor;
+                  controller.text = '$next';
+                  onEdited();
+                },
+                style: stepStyle,
+                icon: const Icon(Icons.add_rounded),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
+/// A page on the glass backdrop.
+class _GlassPage extends StatelessWidget {
+  const _GlassPage({
+    required this.body,
+    this.appBar,
+    this.bottomNavigationBar,
+    this.extendBody = false,
+  });
+
+  final Widget body;
+  final PreferredSizeWidget? appBar;
+  final Widget? bottomNavigationBar;
+  final bool extendBody;
+
+  @override
+  Widget build(BuildContext context) {
+    final overlay =
+        Theme.of(context).appBarTheme.systemOverlayStyle ??
+        SystemUiOverlayStyle.dark;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlay,
+      child: StreakBackdrop(
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          extendBody: extendBody,
+          appBar: appBar,
+          body: body,
+          bottomNavigationBar: bottomNavigationBar,
         ),
       ),
-      IconButton(
-        tooltip: _countTooltip('Increase', label),
-        onPressed: () {
-          final next = parsed != null && parsed > 0 ? parsed + 1 : floor;
-          controller.text = '$next';
-          onEdited();
-        },
-        icon: const Icon(Icons.add),
+    );
+  }
+}
+
+/// The main action of a form page, pinned under the content.
+class _BottomAction extends StatelessWidget {
+  const _BottomAction({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      child: SizedBox(width: double.infinity, child: child),
+    );
+  }
+}
+
+/// The floating tab bar. It follows [controller] while the pages are swiped.
+class _TabPill extends StatelessWidget {
+  const _TabPill({
+    required this.controller,
+    required this.enabled,
+    required this.tabs,
+  });
+
+  final TabController controller;
+  final bool enabled;
+  final List<(IconData, String)> tabs;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final palette = StreakPalette.of(context);
+    const shape = BorderRadius.all(Radius.circular(32));
+    return ClipRRect(
+      borderRadius: shape,
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: shape,
+            color: palette.sheet,
+            border: Border.all(color: palette.glassRim),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(6),
+            child: AnimatedBuilder(
+              animation: controller.animation!,
+              builder: (context, _) {
+                final current = controller.animation!.value.round();
+                return Row(
+                  children: [
+                    for (final (index, (icon, label)) in tabs.indexed)
+                      Expanded(
+                        child: Semantics(
+                          selected: index == current,
+                          button: true,
+                          child: InkWell(
+                            borderRadius: shape,
+                            onTap: enabled
+                                ? () => controller.animateTo(index)
+                                : null,
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 200),
+                              curve: Curves.easeOut,
+                              height: 52,
+                              decoration: BoxDecoration(
+                                borderRadius: shape,
+                                color: index == current
+                                    ? palette.accentSoft
+                                    : Colors.transparent,
+                              ),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    icon,
+                                    size: 22,
+                                    color: index == current
+                                        ? palette.accentInk
+                                        : palette.muted,
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    label,
+                                    style: text.labelMedium?.copyWith(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: index == current
+                                          ? palette.accentInk
+                                          : palette.muted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
       ),
-    ],
-  );
+    );
+  }
+}
+
+class _NewStreakButton extends StatelessWidget {
+  const _NewStreakButton({required this.onPressed});
+
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StreakPalette.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        boxShadow: [
+          if (onPressed != null)
+            BoxShadow(
+              color: palette.accent.withValues(alpha: 0.4),
+              blurRadius: 20,
+              offset: const Offset(0, 8),
+            ),
+        ],
+      ),
+      child: IconButton(
+        key: const Key('newStreak'),
+        tooltip: 'New streak',
+        onPressed: onPressed,
+        iconSize: 30,
+        style: IconButton.styleFrom(
+          fixedSize: const Size.square(64),
+          backgroundColor: palette.accent,
+          foregroundColor: palette.onAccent,
+          disabledBackgroundColor: palette.sheet,
+          disabledForegroundColor: palette.muted,
+          side: onPressed == null ? BorderSide(color: palette.glassRim) : null,
+        ),
+        icon: const Icon(Icons.add_rounded),
+      ),
+    );
+  }
+}
+
+class _EmptyState extends StatelessWidget {
+  const _EmptyState({
+    required this.icon,
+    required this.title,
+    required this.message,
+    this.tone = GlassTint.neutral,
+  });
+
+  final IconData icon;
+  final String title;
+  final String message;
+  final GlassTint tone;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final palette = StreakPalette.of(context);
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(40, 24, 40, 120),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            GlassCard(
+              radius: 32,
+              padding: const EdgeInsets.all(22),
+              tint: tone,
+              child: Icon(
+                icon,
+                size: 36,
+                color: tone == GlassTint.failure
+                    ? palette.dangerInk
+                    : palette.accentInk,
+              ),
+            ),
+            const SizedBox(height: 20),
+            Text(title, style: text.titleLarge, textAlign: TextAlign.center),
+            const SizedBox(height: 6),
+            Text(
+              message,
+              style: text.bodyMedium?.copyWith(color: palette.muted),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Banner extends StatelessWidget {
+  const _Banner({
+    required this.message,
+    this.icon = Icons.error_outline_rounded,
+    this.tone = GlassTint.failure,
+  });
+
+  final String message;
+  final IconData icon;
+  final GlassTint tone;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StreakPalette.of(context);
+    final color = tone == GlassTint.failure ? palette.dangerInk : palette.ink;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: tone == GlassTint.failure ? palette.dangerSoft : palette.faint,
+        borderRadius: const BorderRadius.all(Radius.circular(16)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          children: [
+            Icon(icon, size: 20, color: color),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                message,
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: color, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Pill extends StatelessWidget {
+  const _Pill({
+    required this.label,
+    this.icon,
+    this.tone = GlassTint.neutral,
+    this.dense = false,
+  });
+
+  final String label;
+  final IconData? icon;
+  final GlassTint tone;
+  final bool dense;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StreakPalette.of(context);
+    final (fill, ink) = switch (tone) {
+      GlassTint.neutral => (palette.faint, palette.ink),
+      GlassTint.success => (palette.accentSoft, palette.accentInk),
+      GlassTint.failure => (palette.dangerSoft, palette.dangerInk),
+    };
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: fill,
+        borderRadius: const BorderRadius.all(Radius.circular(99)),
+      ),
+      child: Padding(
+        padding: dense
+            ? const EdgeInsets.symmetric(horizontal: 8, vertical: 2)
+            : const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 16, color: ink),
+              const SizedBox(width: 6),
+            ],
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelMedium
+                    ?.copyWith(color: ink, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StatRow extends StatelessWidget {
+  const _StatRow({required this.stats});
+
+  final List<_Stat> stats;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final palette = StreakPalette.of(context);
+    return Row(
+      children: [
+        for (final (index, stat) in stats.indexed) ...[
+          if (index > 0) const SizedBox(width: 8),
+          Expanded(
+            child: Semantics(
+              container: true,
+              label: stat.semantics,
+              excludeSemantics: true,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: palette.faint,
+                  borderRadius: const BorderRadius.all(Radius.circular(14)),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        stat.value,
+                        maxLines: 1,
+                        style: text.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Text(
+                        stat.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: text.labelMedium?.copyWith(color: palette.muted),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// The round flame beside a streak name. Lit while a run is active.
+class _StreakMark extends StatelessWidget {
+  const _StreakMark({required this.active});
+
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StreakPalette.of(context);
+    return Container(
+      width: 44,
+      height: 44,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: active ? null : palette.faint,
+        gradient: active
+            ? LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color.lerp(palette.accent, Colors.white, 0.25)!,
+                  palette.accent,
+                ],
+              )
+            : null,
+      ),
+      child: Icon(
+        Icons.local_fire_department_rounded,
+        size: 24,
+        color: active ? palette.onAccent : palette.muted,
+      ),
+    );
+  }
+}
+
+/// Today's check-ins against what the schedule asks for today.
+class _TodayRing extends StatelessWidget {
+  const _TodayRing({required this.logged, required this.required});
+
+  final int logged;
+  final int? required;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final palette = StreakPalette.of(context);
+    final goal = required;
+    final progress = goal != null && goal > 0
+        ? (logged / goal).clamp(0.0, 1.0)
+        : (logged > 0 ? 1.0 : 0.0);
+    return Semantics(
+      container: true,
+      label: 'Logged today $logged',
+      excludeSemantics: true,
+      child: SizedBox.square(
+        dimension: 52,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Positioned.fill(
+              child: CircularProgressIndicator(
+                value: progress,
+                strokeWidth: 5,
+                strokeCap: StrokeCap.round,
+                color: palette.accent,
+                backgroundColor: palette.faint,
+              ),
+            ),
+            Text.rich(
+              TextSpan(
+                text: '$logged',
+                children: [
+                  if (goal != null && goal > 0)
+                    TextSpan(
+                      text: '/$goal',
+                      style: text.labelSmall?.copyWith(
+                        color: palette.muted,
+                        letterSpacing: 0,
+                      ),
+                    ),
+                ],
+              ),
+              style: text.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _OutcomeMark extends StatelessWidget {
+  const _OutcomeMark({required this.outcome});
+
+  final RunOutcome? outcome;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StreakPalette.of(context);
+    final (icon, fill, ink) = switch (outcome) {
+      RunOutcome.succeeded => (
+        Icons.emoji_events_rounded,
+        palette.accentSoft,
+        palette.accentInk,
+      ),
+      RunOutcome.failed => (
+        Icons.close_rounded,
+        palette.dangerSoft,
+        palette.dangerInk,
+      ),
+      _ => (Icons.flag_rounded, palette.faint, palette.ink),
+    };
+    return Container(
+      width: 44,
+      height: 44,
+      decoration: BoxDecoration(shape: BoxShape.circle, color: fill),
+      child: Icon(icon, size: 22, color: ink),
+    );
+  }
+}
+
+/// Label and value pairs, one per line.
+class _FactRows extends StatelessWidget {
+  const _FactRows({required this.facts});
+
+  final List<(String, String)> facts;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final palette = StreakPalette.of(context);
+    return Column(
+      children: [
+        for (final (index, (label, value)) in facts.indexed) ...[
+          if (index > 0) const Divider(height: 1),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Row(
+              children: [
+                Text(
+                  label,
+                  style: text.bodyMedium?.copyWith(color: palette.muted),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Text(
+                    value,
+                    textAlign: TextAlign.end,
+                    style: text.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _FieldLabel extends StatelessWidget {
+  const _FieldLabel(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 4, bottom: 8),
+      child: Text(
+        text.toUpperCase(),
+        style: Theme.of(context).textTheme.labelSmall
+            ?.copyWith(color: StreakPalette.of(context).muted),
+      ),
+    );
+  }
+}
+
+class _ErrorText extends StatelessWidget {
+  const _ErrorText(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 12, left: 4),
+      child: Text(
+        text,
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+          color: StreakPalette.of(context).dangerInk,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
+class _StepBar extends StatelessWidget {
+  const _StepBar({required this.step, required this.count});
+
+  final int step;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StreakPalette.of(context);
+    return Row(
+      children: [
+        for (var index = 0; index < count; index++) ...[
+          if (index > 0) const SizedBox(width: 6),
+          Expanded(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 250),
+              height: 4,
+              decoration: BoxDecoration(
+                color: index <= step ? palette.accent : palette.faint,
+                borderRadius: const BorderRadius.all(Radius.circular(2)),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _WeekdayPicker extends StatelessWidget {
+  const _WeekdayPicker({required this.selected, required this.onToggle});
+
+  final Set<Weekday> selected;
+  final void Function(Weekday weekday, bool selected) onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StreakPalette.of(context);
+    final text = Theme.of(context).textTheme;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        for (final weekday in Weekday.values)
+          Tooltip(
+            message: _weekdayName(weekday),
+            child: Semantics(
+              checked: selected.contains(weekday),
+              label: _weekdayName(weekday),
+              excludeSemantics: true,
+              child: InkResponse(
+                key: ValueKey('weekday-${weekday.name}'),
+                onTap: () => onToggle(weekday, !selected.contains(weekday)),
+                radius: 24,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  width: 38,
+                  height: 38,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: selected.contains(weekday)
+                        ? palette.accent
+                        : palette.faint,
+                  ),
+                  child: Text(
+                    _weekdayShort(weekday).substring(0, 2),
+                    style: text.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: selected.contains(weekday)
+                          ? palette.onAccent
+                          : palette.ink,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 }
 
 const _appVersionName = '1.0.0';
@@ -3795,7 +4983,7 @@ class _PreferencesDialogueState extends State<_PreferencesDialogue>
       if (mounted) {
         setState(() {
           _saving = false;
-          _saveError = 'Preferences could not be saved.';
+          _saveError = 'Settings could not be saved.';
         });
       }
       FlutterError.reportError(
@@ -3814,84 +5002,112 @@ class _PreferencesDialogueState extends State<_PreferencesDialogue>
 
   @override
   Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final palette = StreakPalette.of(context);
+    String time(NotificationTime value) =>
+        _formatTime(context, TimeOfDay(hour: value.hour, minute: value.minute));
     return GlassAlert(
-      title: const Text('Preferences'),
-      content: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (!widget.firstRun) ...[
-              const Text('Streakme'),
-              const Text(_appVersionName),
-            ],
-            _helpTitle(
-              'When do you go to sleep?',
-              'Set an approximate window. This is just to prevent you from missing a check-in and send you a final notification.',
-            ),
-            TextButton(
-              onPressed: _saving ? null : () => _pick(true),
-              child: Text('From ${_start.toJson()}'),
-            ),
-            TextButton(
-              onPressed: _saving ? null : () => _pick(false),
-              child: Text('To ${_end.toJson()}'),
-            ),
-            if (_windowError != null)
-              Text(
-                _windowError!,
-                style: const TextStyle(color: StreakColors.paleOrange),
-              ),
-            _helpTitle(
-              'When does your week start?',
-              'To track weekly streaks correctly.',
-            ),
-            RadioGroup<Weekday>(
-              groupValue: _week,
-              onChanged: (day) {
-                if (day == null || _saving) return;
-                setState(() => _week = day);
-              },
-              child: const Column(
-                children: [
-                  RadioListTile<Weekday>(
-                    title: Text('Monday'),
-                    value: Weekday.monday,
-                  ),
-                  RadioListTile<Weekday>(
-                    title: Text('Sunday'),
-                    value: Weekday.sunday,
-                  ),
-                ],
+      title: Text(widget.firstRun ? 'Welcome to Streakme' : 'Settings'),
+      content: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (widget.firstRun)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                'Two quick questions, so reminders arrive at the right time.',
+                style: text.bodyMedium?.copyWith(color: palette.muted),
               ),
             ),
-            SwitchListTile(
-              title: const Text('Notifications'),
-              value: _granted ?? false,
-              onChanged: _granted == null || _saving ? null : _onSwitch,
-            ),
-            if (_readFailed) const Text('Notifications could not be read.'),
-            if (_openError != null)
-              Text(
-                _openError!,
-                style: const TextStyle(color: StreakColors.paleOrange),
-              ),
-            if (_saveError != null)
-              Text(
-                _saveError!,
-                style: const TextStyle(color: StreakColors.paleOrange),
-              ),
-          ],
-        ),
-      ),
-      actions: [
-        if (!widget.firstRun)
-          _leaveIcon(
-            context,
-            back: false,
-            onPressed: _saving ? null : () => Navigator.of(context).pop(),
+          const SizedBox(height: 12),
+          const _SettingsHeading(
+            icon: Icons.bedtime_rounded,
+            title: 'Bedtime',
+            help:
+                'Roughly when you go to sleep. The last reminder of the day '
+                "comes before it, so a check-in isn't missed.",
           ),
-        TextButton(
+          Row(
+            children: [
+              Expanded(
+                child: _TimeTile(
+                  label: 'From',
+                  value: time(_start),
+                  onTap: _saving ? null : () => _pick(true),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _TimeTile(
+                  label: 'To',
+                  value: time(_end),
+                  onTap: _saving ? null : () => _pick(false),
+                ),
+              ),
+            ],
+          ),
+          if (_windowError != null) _ErrorText(_windowError!),
+          const SizedBox(height: 24),
+          const _SettingsHeading(
+            icon: Icons.calendar_view_week_rounded,
+            title: 'Week starts on',
+            help: 'Used to count weekly streaks.',
+          ),
+          SegmentedButton<Weekday>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: Weekday.monday, label: Text('Monday')),
+              ButtonSegment(value: Weekday.sunday, label: Text('Sunday')),
+            ],
+            selected: {_week},
+            onSelectionChanged: _saving
+                ? null
+                : (selection) => setState(() => _week = selection.first),
+          ),
+          const SizedBox(height: 24),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Expanded(
+                child: _SettingsHeading(
+                  icon: Icons.notifications_rounded,
+                  title: 'Notifications',
+                  help: 'Reminders and quick check-in questions.',
+                ),
+              ),
+              Switch(
+                value: _granted ?? false,
+                onChanged: _granted == null || _saving ? null : _onSwitch,
+              ),
+            ],
+          ),
+          if (_readFailed)
+            Text(
+              'Notifications could not be read.',
+              style: text.bodySmall?.copyWith(color: palette.muted),
+            ),
+          if (_openError != null) _ErrorText(_openError!),
+          if (_saveError != null) _ErrorText(_saveError!),
+          if (!widget.firstRun) ...[
+            const SizedBox(height: 24),
+            Text(
+              'Streakme $_appVersionName',
+              textAlign: TextAlign.center,
+              style: text.labelMedium?.copyWith(color: palette.muted),
+            ),
+          ],
+        ],
+      ),
+      leadingAction: widget.firstRun
+          ? null
+          : _leaveIcon(
+              context,
+              back: false,
+              onPressed: _saving ? null : () => Navigator.of(context).pop(),
+            ),
+      actions: [
+        FilledButton(
           onPressed: _saving ? null : _save,
           child: const Text('Save'),
         ),
@@ -3900,30 +5116,118 @@ class _PreferencesDialogueState extends State<_PreferencesDialogue>
   }
 }
 
-Widget _helpTitle(String title, String help) {
-  return Row(
-    children: [
-      Flexible(child: Text(title)),
-      Tooltip(
-        message: help,
-        triggerMode: TooltipTriggerMode.tap,
-        showDuration: const Duration(seconds: 5),
-        child: const Padding(
-          padding: EdgeInsets.all(8),
-          child: Icon(Icons.question_mark, size: 18),
+class _SettingsHeading extends StatelessWidget {
+  const _SettingsHeading({
+    required this.icon,
+    required this.title,
+    required this.help,
+  });
+
+  final IconData icon;
+  final String title;
+  final String help;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final palette = StreakPalette.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: palette.accentSoft,
+            ),
+            child: Icon(icon, size: 19, color: palette.accentInk),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: text.titleSmall),
+                Text(
+                  help,
+                  style: text.bodySmall?.copyWith(color: palette.muted),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TimeTile extends StatelessWidget {
+  const _TimeTile({
+    required this.label,
+    required this.value,
+    required this.onTap,
+  });
+
+  final String label;
+  final String value;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final palette = StreakPalette.of(context);
+    const shape = BorderRadius.all(Radius.circular(16));
+    return Material(
+      color: theme.inputDecorationTheme.fillColor,
+      shape: RoundedRectangleBorder(
+        borderRadius: shape,
+        side: BorderSide(
+          color: theme.brightness == Brightness.light
+              ? palette.glassRim
+              : palette.faint,
         ),
       ),
-    ],
-  );
+      child: InkWell(
+        borderRadius: shape,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: palette.muted,
+                      ),
+                    ),
+                    Text(value, style: theme.textTheme.titleMedium),
+                  ],
+                ),
+              ),
+              Icon(Icons.schedule_rounded, size: 20, color: palette.muted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 bool _sleepOrdered(NotificationTime start, NotificationTime end) =>
     end.hour * 60 + end.minute > start.hour * 60 + start.minute;
 
-String _formatTime(TimeOfDay time) {
-  final hour = time.hour.toString().padLeft(2, '0');
-  final minute = time.minute.toString().padLeft(2, '0');
-  return '$hour:$minute';
+String _formatTime(BuildContext context, TimeOfDay time) {
+  return MaterialLocalizations.of(context).formatTimeOfDay(
+    time,
+    alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+  );
 }
 
 DateTime _clampDate(DateTime value, DateTime first, DateTime last) {
@@ -3932,12 +5236,48 @@ DateTime _clampDate(DateTime value, DateTime first, DateTime last) {
   return value;
 }
 
-String _formatEndDate(DateTime date) {
-  final year = date.year.toString().padLeft(4, '0');
-  final month = date.month.toString().padLeft(2, '0');
-  final day = date.day.toString().padLeft(2, '0');
-  return '$year-$month-$day';
+/// "Mar 4, 2026".
+String _formatDate(DateTime date) =>
+    '${_shortMonths[date.month - 1]} ${date.day}, ${date.year}';
+
+/// "Wed, Mar 4, 2026".
+String _formatLongDay(DateTime date) =>
+    '${_weekdayShort(Weekday.values[date.weekday - 1])}, ${_formatDate(date)}';
+
+/// "Mar 2 – Mar 4, 2026", with both years only when they differ.
+String _formatRange(DateTime start, DateTime end) {
+  if (_sameCalendarDay(start, end)) return _formatDate(end);
+  final from = start.year == end.year ? _shortDay(start) : _formatDate(start);
+  return '$from – ${_formatDate(end)}';
 }
+
+/// "Thursday, December 10".
+String _longDate(DateTime date) =>
+    '${_weekdayName(Weekday.values[date.weekday - 1])}, '
+    '${_longMonths[date.month - 1]} ${date.day}';
+
+String _greeting(DateTime now) {
+  final hour = now.hour;
+  if (hour >= 5 && hour < 12) return 'Good morning';
+  if (hour >= 12 && hour < 17) return 'Good afternoon';
+  if (hour >= 17 && hour < 22) return 'Good evening';
+  return 'Good night';
+}
+
+const _longMonths = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
 
 DateTime _localCalendarDay(DateTime value) =>
     DateTime.utc(value.year, value.month, value.day);
@@ -3990,11 +5330,11 @@ String _weekdayName(Weekday weekday) {
   };
 }
 
-const _yNameBreadth = 24.0;
+String _weekdayShort(Weekday weekday) => _weekdayName(weekday).substring(0, 3);
+
 const _yTickBreadth = 36.0;
 const _xTickBreadth = 28.0;
-const _xNameBreadth = 22.0;
-const _plotHeight = 240.0;
+const _plotHeight = 200.0;
 
 /// The bytes are read immediately. [Image.file] starts a file read that
 /// does not finish under the widget test clock, so the picture would
@@ -4004,6 +5344,7 @@ Widget? _storedCheckInPhoto(
   Directory? directory, {
   double? width,
   double? height,
+  BoxFit fit = BoxFit.contain,
   String? semanticLabel,
 }) {
   final relative = checkIn.photo;
@@ -4024,15 +5365,232 @@ Widget? _storedCheckInPhoto(
     bytes,
     width: width,
     height: height,
-    fit: BoxFit.contain,
-    alignment: Alignment.centerLeft,
+    fit: fit,
+    alignment: fit == BoxFit.contain ? Alignment.centerLeft : Alignment.center,
     semanticLabel: semanticLabel,
     errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
   );
 }
 
-class _ProgressDialogue extends StatelessWidget {
-  const _ProgressDialogue({
+int _daysApart(CheckIn earliest, CheckIn latest) =>
+    latest.calendarDay.difference(earliest.calendarDay).inDays;
+
+/// The first and latest photos dealt in like two cards: the first from the
+/// left, the latest from the right, tilted against each other.
+class _ProgressReveal extends StatelessWidget {
+  const _ProgressReveal({
+    required this.animation,
+    required this.earliest,
+    required this.latest,
+    required this.photoDirectory,
+  });
+
+  final Animation<double> animation;
+  final CheckIn earliest;
+  final CheckIn latest;
+  final Directory? photoDirectory;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final width = MediaQuery.sizeOf(context).width;
+    final cardWidth = ((width - 40) / 2).clamp(120.0, 200.0);
+    final apart = _daysApart(earliest, latest);
+    final fromLeft = CurvedAnimation(
+      parent: animation,
+      curve: const Interval(0, 0.75, curve: Curves.easeOutBack),
+      reverseCurve: Curves.easeInCubic,
+    );
+    final fromRight = CurvedAnimation(
+      parent: animation,
+      curve: const Interval(0.2, 1, curve: Curves.easeOutBack),
+      reverseCurve: Curves.easeInCubic,
+    );
+    final settle = CurvedAnimation(
+      parent: animation,
+      curve: const Interval(0.5, 1, curve: Curves.easeOut),
+      reverseCurve: const Interval(0.6, 1),
+    );
+    return Center(
+      child: Material(
+        key: const Key('firstAndLastDialog'),
+        type: MaterialType.transparency,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            FadeTransition(
+              opacity: settle,
+              child: Text('Progress so far', style: text.headlineSmall),
+            ),
+            const SizedBox(height: 28),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _dealt(
+                  animation: fromLeft,
+                  from: const Offset(-2.4, 0.3),
+                  restTurns: -0.022,
+                  shift: const Offset(10, 0),
+                  child: _PhotoCard(
+                    checkIn: earliest,
+                    caption: "How it's started",
+                    photoDirectory: photoDirectory,
+                    width: cardWidth,
+                  ),
+                ),
+                _dealt(
+                  animation: fromRight,
+                  from: const Offset(2.4, 0.3),
+                  restTurns: 0.022,
+                  shift: const Offset(-10, 18),
+                  child: _PhotoCard(
+                    checkIn: latest,
+                    caption: "How it's going",
+                    photoDirectory: photoDirectory,
+                    width: cardWidth,
+                    highlight: true,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 36),
+            FadeTransition(
+              opacity: settle,
+              child: Column(
+                children: [
+                  _Pill(
+                    icon: Icons.auto_awesome_rounded,
+                    label: apart == 0
+                        ? 'Same day'
+                        : '${dayLengthPhrase(apart)} later',
+                    tone: GlassTint.success,
+                  ),
+                  const SizedBox(height: 12),
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('Close'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _dealt({
+    required Animation<double> animation,
+    required Offset from,
+    required double restTurns,
+    required Offset shift,
+    required Widget child,
+  }) {
+    return Transform.translate(
+      offset: shift,
+      child: SlideTransition(
+        position: Tween(begin: from, end: Offset.zero).animate(animation),
+        child: RotationTransition(
+          turns: Tween(begin: restTurns * 5, end: restTurns).animate(animation),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+/// One photo in a white print frame with a caption under it.
+class _PhotoCard extends StatelessWidget {
+  const _PhotoCard({
+    required this.checkIn,
+    required this.caption,
+    required this.photoDirectory,
+    required this.width,
+    this.highlight = false,
+  });
+
+  final CheckIn checkIn;
+  final String caption;
+  final Directory? photoDirectory;
+  final double width;
+  final bool highlight;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final palette = StreakPalette.of(context);
+    final picture = _storedCheckInPhoto(
+      checkIn,
+      photoDirectory,
+      fit: BoxFit.cover,
+      semanticLabel: 'Check-in photo, ${_formatDate(checkIn.calendarDay)}',
+    );
+    return Container(
+      width: width,
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 12),
+      decoration: BoxDecoration(
+        color: palette.sheetSolid,
+        borderRadius: const BorderRadius.all(Radius.circular(20)),
+        border: Border.all(
+          color: highlight
+              ? palette.accent.withValues(alpha: 0.55)
+              : palette.glassRim,
+        ),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x33000000),
+            blurRadius: 28,
+            offset: Offset(0, 12),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ClipRRect(
+            borderRadius: const BorderRadius.all(Radius.circular(14)),
+            child: AspectRatio(
+              aspectRatio: 3 / 4,
+              child:
+                  picture ??
+                  ColoredBox(
+                    color: palette.faint,
+                    child: Icon(
+                      Icons.image_not_supported_outlined,
+                      color: palette.muted,
+                    ),
+                  ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              caption,
+              style: text.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: highlight ? palette.accentInk : palette.ink,
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              _formatDate(checkIn.calendarDay),
+              style: text.bodySmall?.copyWith(color: palette.muted),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Two small tilted prints that preview the progress reveal.
+class _ProgressThumbs extends StatelessWidget {
+  const _ProgressThumbs({
     required this.earliest,
     required this.latest,
     required this.photoDirectory,
@@ -4044,40 +5602,54 @@ class _ProgressDialogue extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GlassAlert(
-      key: const Key('firstAndLastDialog'),
-      title: const Text('Show progress so far'),
-      content: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(child: _side(earliest, "How it's started")),
-          const SizedBox(width: 12),
-          Expanded(child: _side(latest, "How it's going")),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Close'),
+    return ExcludeSemantics(
+      child: SizedBox(
+        width: 66,
+        height: 54,
+        child: Stack(
+          children: [
+            Positioned(
+              left: 0,
+              top: 2,
+              child: _thumb(context, earliest, -0.03),
+            ),
+            Positioned(right: 0, top: 4, child: _thumb(context, latest, 0.03)),
+          ],
         ),
-      ],
+      ),
     );
   }
 
-  Widget _side(CheckIn checkIn, String caption) {
+  Widget _thumb(BuildContext context, CheckIn checkIn, double turns) {
+    final palette = StreakPalette.of(context);
     final picture = _storedCheckInPhoto(
       checkIn,
       photoDirectory,
-      height: 140,
-      semanticLabel: 'Check-in photo, ${_formatEndDate(checkIn.calendarDay)}',
+      width: 32,
+      height: 42,
+      fit: BoxFit.cover,
     );
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ?picture,
-        if (picture != null) const SizedBox(height: 8),
-        Text(caption, textAlign: TextAlign.center),
-      ],
+    return Transform.rotate(
+      angle: turns * 2 * pi,
+      child: Container(
+        padding: const EdgeInsets.all(2.5),
+        decoration: BoxDecoration(
+          color: palette.sheetSolid,
+          borderRadius: const BorderRadius.all(Radius.circular(8)),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x26000000),
+              blurRadius: 8,
+              offset: Offset(0, 3),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: const BorderRadius.all(Radius.circular(6)),
+          child:
+              picture ?? Container(width: 32, height: 42, color: palette.faint),
+        ),
+      ),
     );
   }
 }
@@ -4114,7 +5686,7 @@ class _TrackedValueChartState extends State<_TrackedValueChart> {
     });
   }
 
-  Widget? _pointPopup(TextStyle label, Color type, Color page) {
+  Widget? _pointPopup(TextStyle label, StreakPalette palette) {
     final spots = _pressed;
     if (spots == null || spots.isEmpty) return null;
     final index = spots.first.x.round();
@@ -4125,20 +5697,29 @@ class _TrackedValueChartState extends State<_TrackedValueChart> {
         ?_storedCheckInPhoto(
           checkIn,
           widget.photoDirectory,
-          width: 96,
-          height: 96,
-          semanticLabel: 'Check-in photo, ${_formatEndDate(day)}',
+          width: 88,
+          height: 88,
+          fit: BoxFit.cover,
+          semanticLabel: 'Check-in photo, ${_formatDate(day)}',
         ),
     ];
     return Material(
-      color: page,
-      borderRadius: const BorderRadius.all(Radius.circular(12)),
+      color: palette.sheetSolid,
+      elevation: 0,
+      borderRadius: const BorderRadius.all(Radius.circular(14)),
       child: Container(
         key: const Key('chartCheckInPopup'),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
-          borderRadius: const BorderRadius.all(Radius.circular(12)),
-          border: Border.all(color: type),
+          borderRadius: const BorderRadius.all(Radius.circular(14)),
+          border: Border.all(color: palette.faint),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x1F000000),
+              blurRadius: 18,
+              offset: Offset(0, 6),
+            ),
+          ],
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -4151,7 +5732,7 @@ class _TrackedValueChartState extends State<_TrackedValueChart> {
                 widget.valueName,
                 spots.first.x,
               ),
-              style: label,
+              style: label.copyWith(color: palette.ink),
               textWidthBasis: TextWidthBasis.longestLine,
             ),
             if (pictures.isNotEmpty) ...[
@@ -4159,7 +5740,13 @@ class _TrackedValueChartState extends State<_TrackedValueChart> {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 spacing: 8,
-                children: pictures,
+                children: [
+                  for (final picture in pictures)
+                    ClipRRect(
+                      borderRadius: const BorderRadius.all(Radius.circular(10)),
+                      child: picture,
+                    ),
+                ],
               ),
             ],
           ],
@@ -4170,30 +5757,26 @@ class _TrackedValueChartState extends State<_TrackedValueChart> {
 
   @override
   Widget build(BuildContext context) {
-    final label = Theme.of(context).textTheme.bodyMedium ?? const TextStyle();
-    final type = Theme.of(context).colorScheme.onSurface;
-    final page = Theme.of(context).scaffoldBackgroundColor;
+    final palette = StreakPalette.of(context);
+    final label = (Theme.of(context).textTheme.bodySmall ?? const TextStyle())
+        .copyWith(color: palette.muted, fontWeight: FontWeight.w600);
     return SizedBox(
       key: const Key('trackedValueChart'),
-      height: _plotHeight + _xTickBreadth + _xNameBreadth,
+      height: _plotHeight + _xTickBreadth,
       child: _ChartVerticalScroll(
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final plotWidth =
-                constraints.maxWidth - _yNameBreadth - _yTickBreadth;
-            final popup = _pointPopup(label, type, page);
+            final plotWidth = constraints.maxWidth - _yTickBreadth;
+            final popup = _pointPopup(label, palette);
             return Stack(
               fit: StackFit.expand,
               children: [
                 LineChart(
                   _trackedValueChartData(
                     widget.days,
-                    widget.checkIns,
-                    widget.valueName,
                     plotWidth,
                     label,
-                    type,
-                    page,
+                    palette,
                     onPress: _press,
                     pressed: _pressed,
                   ),
@@ -4205,13 +5788,10 @@ class _TrackedValueChartState extends State<_TrackedValueChart> {
                     maxScale: 8,
                   ),
                 ),
-                IgnorePointer(
-                  child: CustomPaint(painter: _AxisArrows(color: type)),
-                ),
                 if (popup != null)
                   Positioned(
-                    top: 8,
-                    left: _yNameBreadth + _yTickBreadth,
+                    top: 4,
+                    left: _yTickBreadth + 4,
                     child: IgnorePointer(child: popup),
                   ),
               ],
@@ -4221,66 +5801,6 @@ class _TrackedValueChartState extends State<_TrackedValueChart> {
       ),
     );
   }
-}
-
-/// An upward arrow for the tracked value and a rightward arrow for the days.
-class _AxisArrows extends CustomPainter {
-  const _AxisArrows({required this.color});
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 1.6
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    final origin = Offset(
-      _yNameBreadth + _yTickBreadth,
-      size.height - _xTickBreadth - _xNameBreadth,
-    );
-    final top = Offset(origin.dx, 10);
-    final right = Offset(size.width - 2, origin.dy);
-    canvas
-      ..drawLine(origin, top, paint)
-      ..drawLine(origin, right, paint);
-    _arrow(
-      canvas,
-      tip: top,
-      left: const Offset(-5, 8),
-      right: const Offset(5, 8),
-      paint: paint,
-    );
-    _arrow(
-      canvas,
-      tip: right,
-      left: const Offset(-8, -5),
-      right: const Offset(-8, 5),
-      paint: paint,
-    );
-  }
-
-  void _arrow(
-    Canvas canvas, {
-    required Offset tip,
-    required Offset left,
-    required Offset right,
-    required Paint paint,
-  }) {
-    canvas.drawPath(
-      Path()
-        ..moveTo(tip.dx + left.dx, tip.dy + left.dy)
-        ..lineTo(tip.dx, tip.dy)
-        ..lineTo(tip.dx + right.dx, tip.dy + right.dy),
-      paint,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _AxisArrows oldDelegate) =>
-      oldDelegate.color != color;
 }
 
 /// Forwards a one-finger vertical drag to the detail list.
@@ -4354,12 +5874,9 @@ class _ChartVerticalScrollState extends State<_ChartVerticalScroll> {
 
 LineChartData _trackedValueChartData(
   List<ChartDay> days,
-  List<CheckIn> checkIns,
-  String valueName,
   double plotWidth,
   TextStyle label,
-  Color type,
-  Color page, {
+  StreakPalette palette, {
   required void Function(FlTouchEvent event, LineTouchResponse? response)
   onPress,
   List<LineBarSpot>? pressed,
@@ -4373,7 +5890,13 @@ LineChartData _trackedValueChartData(
     minY: scale.$1,
     maxY: scale.$2,
     backgroundColor: const Color(0x00000000),
-    gridData: const FlGridData(show: false),
+    gridData: FlGridData(
+      show: true,
+      drawVerticalLine: false,
+      horizontalInterval: scale.$3,
+      getDrawingHorizontalLine: (value) =>
+          FlLine(color: palette.faint, strokeWidth: 1, dashArray: const [4, 4]),
+    ),
     borderData: FlBorderData(show: false),
     showingTooltipIndicators: [
       if (pressed != null && pressed.isNotEmpty)
@@ -4387,21 +5910,28 @@ LineChartData _trackedValueChartData(
       getTouchedSpotIndicator: (bar, indexes) => [
         for (final _ in indexes)
           TouchedSpotIndicatorData(
-            const FlLine(color: Color(0x00000000), strokeWidth: 0),
+            FlLine(
+              color: palette.accent.withValues(alpha: 0.4),
+              strokeWidth: 1.5,
+              dashArray: const [3, 3],
+            ),
             FlDotData(
-              getDotPainter: (spot, percent, bar, index) =>
-                  FlDotCirclePainter(radius: 6, color: type, strokeWidth: 0),
+              getDotPainter: (spot, percent, bar, index) => FlDotCirclePainter(
+                radius: 7,
+                color: palette.accent,
+                strokeWidth: 3,
+                strokeColor: palette.sheetSolid,
+              ),
             ),
           ),
       ],
       touchTooltipData: LineTouchTooltipData(
         tooltipBorderRadius: const BorderRadius.all(Radius.circular(12)),
-        tooltipBorder: BorderSide(color: type),
-        tooltipPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        tooltipPadding: EdgeInsets.zero,
         maxContentWidth: 200,
         fitInsideHorizontally: true,
         fitInsideVertically: true,
-        getTooltipColor: (spot) => page,
+        getTooltipColor: (spot) => const Color(0x00000000),
         getTooltipItems: (spots) => [for (final _ in spots) null],
       ),
     ),
@@ -4410,21 +5940,21 @@ LineChartData _trackedValueChartData(
       topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
       rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
       leftTitles: AxisTitles(
-        axisNameWidget: Text('($valueName)', style: label),
-        axisNameSize: _yNameBreadth,
         sideTitles: SideTitles(
           showTitles: true,
           reservedSize: _yTickBreadth,
           interval: scale.$3,
           getTitlesWidget: (value, meta) => Padding(
             padding: const EdgeInsets.only(right: 8),
-            child: Text(_chartAxisNumber(value), style: label),
+            child: Text(
+              _chartAxisNumber(value),
+              style: label,
+              textAlign: TextAlign.right,
+            ),
           ),
         ),
       ),
       bottomTitles: AxisTitles(
-        axisNameWidget: _daysAxisName(plotWidth, label),
-        axisNameSize: _xNameBreadth,
         sideTitles: SideTitles(
           showTitles: true,
           reservedSize: _xTickBreadth,
@@ -4443,18 +5973,35 @@ LineChartData _trackedValueChartData(
             if (days[index].total != null)
               FlSpot(index.toDouble(), days[index].total!.toDouble()),
         ],
-        color: type,
-        barWidth: 2.5,
+        color: palette.accent,
+        barWidth: 3,
+        isCurved: true,
+        curveSmoothness: 0.25,
+        preventCurveOverShooting: true,
         isStrokeCapRound: true,
         isStrokeJoinRound: true,
-        belowBarData: BarAreaData(show: false),
+        belowBarData: BarAreaData(
+          show: true,
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              palette.accent.withValues(alpha: 0.28),
+              palette.accent.withValues(alpha: 0),
+            ],
+          ),
+        ),
         showingIndicators: [
           if (pressed != null)
             for (final spot in pressed) spot.spotIndex,
         ],
         dotData: FlDotData(
-          getDotPainter: (spot, percent, bar, index) =>
-              FlDotCirclePainter(radius: 4.5, color: type, strokeWidth: 0),
+          getDotPainter: (spot, percent, bar, index) => FlDotCirclePainter(
+            radius: 4,
+            color: palette.accent,
+            strokeWidth: 2,
+            strokeColor: palette.sheetSolid,
+          ),
         ),
       ),
     ],
@@ -4476,7 +6023,7 @@ String _chartTooltipText(
           _sameCalendarDay(checkIn.calendarDay, day.day))
         checkIn,
   ]..sort((a, b) => a.indexWithinDay.compareTo(b.indexWithinDay));
-  final lines = <String>[_formatEndDate(day.day)];
+  final lines = <String>[_formatDate(day.day)];
   for (final checkIn in logged) {
     lines.add('${_chartAxisNumber(checkIn.value!.toDouble())} $valueName');
   }
@@ -4536,21 +6083,6 @@ double _niceStep(double span) {
       ? 5
       : 10;
   return nice * magnitude;
-}
-
-/// Sits in the left margin, under the value axis, so it never covers a date.
-Widget _daysAxisName(double plotWidth, TextStyle label) {
-  final width = plotWidth.isFinite
-      ? plotWidth + _yNameBreadth + _yTickBreadth
-      : null;
-  return SizedBox(
-    width: width,
-    height: _xNameBreadth,
-    child: Align(
-      alignment: Alignment.center,
-      child: Text('(Days)', style: label),
-    ),
-  );
 }
 
 Set<int> _labeledDayIndexes(

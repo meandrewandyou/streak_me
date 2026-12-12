@@ -4,25 +4,27 @@ import 'package:streak_me/streak/settings.dart';
 import 'package:streak_me/theme.dart';
 
 void main() {
-  test('light and dark glass themes keep the named colors and body type', () {
+  test('light and dark themes carry their palettes and the app font', () {
     final light = streakTheme(ThemePreference.light);
     final dark = streakTheme(ThemePreference.dark);
 
-    expect(light.colorScheme.onSurface, const Color(0xFF722F37));
-    expect(dark.colorScheme.onSurface, const Color(0xFF9EECD9));
-    expect(light.scaffoldBackgroundColor, const Color(0xF7FFFFFF));
-    expect(dark.scaffoldBackgroundColor, const Color(0x66101418));
-    expect(light.dialogTheme.backgroundColor, const Color(0x20FFFFFF));
-    expect(dark.dialogTheme.backgroundColor, const Color(0xB3101418));
-    expect(light.datePickerTheme.backgroundColor, const Color(0xF7FFFFFF));
-    expect(dark.datePickerTheme.backgroundColor, const Color(0xF7101418));
-    expect(
-      light.datePickerTheme.headerBackgroundColor,
-      const Color(0xF7FFFFFF),
-    );
-    expect(dark.datePickerTheme.headerBackgroundColor, const Color(0xF7101418));
-    expect(light.dialogTheme.barrierColor, const Color(0x00000000));
-    expect(light.textTheme.bodyMedium?.fontSize, 16);
-    expect(light.textTheme.bodyMedium?.fontWeight, FontWeight.w600);
+    expect(light.brightness, Brightness.light);
+    expect(dark.brightness, Brightness.dark);
+    expect(light.extension<StreakPalette>(), StreakPalette.light);
+    expect(dark.extension<StreakPalette>(), StreakPalette.dark);
+    expect(light.colorScheme.onSurface, StreakPalette.light.ink);
+    expect(dark.colorScheme.onSurface, StreakPalette.dark.ink);
+    expect(light.colorScheme.primary, StreakPalette.light.accent);
+    expect(light.colorScheme.error, StreakPalette.light.danger);
+    expect(light.textTheme.bodyMedium?.fontFamily, streakFontFamily);
+    expect(dark.textTheme.bodyMedium?.color, StreakPalette.dark.ink);
+  });
+
+  test('glass stays translucent so the backdrop shows through', () {
+    for (final palette in [StreakPalette.light, StreakPalette.dark]) {
+      expect(palette.glassFill.a, lessThan(1));
+      expect(palette.sheet.a, lessThan(1));
+      expect(palette.sheetSolid.a, 1);
+    }
   });
 }

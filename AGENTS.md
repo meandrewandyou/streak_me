@@ -40,7 +40,7 @@ and installed dependencies before adding machinery.
 - Names: snake_case files, PascalCase types, lowerCamelCase members and constants.
 - Prefer `StatelessWidget` and `StatefulWidget`. Do not add a state-management or storage package until a feature needs it.
 - Analyzer: `flutter analyze`, using `package:flutter_lints/flutter.yaml`. Format with `dart format .`.
-- Look: grey paper background, pale green for success, pale orange for danger, slightly cartoon shapes, and strict plain type. It should feel like an open notebook without drawing one. The Flutter theme is not built yet, and exact color values are not chosen.
+- Look: frosted glass cards over a soft colored backdrop, in light and dark themes. Green accent for success, coral for danger, rounded shapes, and Plus Jakarta Sans type. Colors live in `StreakPalette` and shared glass widgets in `lib/theme.dart`.
 - Local storage and input validation are not implemented yet. Choose them with the feature that needs them.
 
 ## Commands

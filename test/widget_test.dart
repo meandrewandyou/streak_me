@@ -36,16 +36,16 @@ void main() {
       findsNothing,
     );
     expect(find.text('Loading streaks'), findsOneWidget);
-    expect(find.text('No streaks yet.'), findsNothing);
-    expect(find.text('Edit'), findsNothing);
+    expect(find.text('No streaks yet'), findsNothing);
+    expect(find.byTooltip('Edit'), findsNothing);
     expect(_newStreakButton(tester).onPressed, isNull);
 
     load.complete(const <Definition>[]);
     await tester.pumpAndSettle();
 
     expect(find.text('Loading streaks'), findsNothing);
-    expect(find.text('No streaks yet.'), findsOneWidget);
-    expect(find.text('Edit'), findsNothing);
+    expect(find.text('No streaks yet'), findsOneWidget);
+    expect(find.byTooltip('Edit'), findsNothing);
     expect(_newStreakButton(tester).onPressed, isNotNull);
     expect(saves, 0);
   });
@@ -66,8 +66,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('The saved streaks could not be read.'), findsOneWidget);
-    expect(find.text('No streaks yet.'), findsNothing);
-    expect(find.text('Edit'), findsNothing);
+    expect(find.text('No streaks yet'), findsNothing);
+    expect(find.byTooltip('Edit'), findsNothing);
     expect(_newStreakButton(tester).onPressed, isNull);
     expect(saves, 0);
   });
@@ -92,14 +92,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('The saved streaks could not be read.'), findsNothing);
-    expect(find.text('When do you go to sleep?'), findsNothing);
+    expect(find.text('Bedtime'), findsNothing);
     expect(find.text('Read'), findsOneWidget);
     expect(saves, 0);
 
-    await tester.tap(find.byTooltip('Preferences'));
+    await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Preferences could not be read.'), findsOneWidget);
+    expect(find.text('Settings could not be read.'), findsOneWidget);
     expect(saves, 0);
   });
 
@@ -121,7 +121,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Read'), findsOneWidget);
-    expect(find.text('When do you go to sleep?'), findsOneWidget);
+    expect(find.text('Bedtime'), findsOneWidget);
     expect(saved, isNull);
 
     await tester.ensureVisible(find.text('Save'));
@@ -200,7 +200,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Read'), findsOneWidget);
-    expect(find.text('When do you go to sleep?'), findsNothing);
+    expect(find.text('Bedtime'), findsNothing);
     expect(written, hasLength(1));
     final saved = written.single;
     expect(saved.id, existing.id);
@@ -228,12 +228,12 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('When do you go to sleep?'), findsOneWidget);
+    expect(find.text('Bedtime'), findsOneWidget);
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
 
-    expect(find.text('When do you go to sleep?'), findsOneWidget);
+    expect(find.text('Bedtime'), findsOneWidget);
     expect(saved, isNull);
   });
 
@@ -260,14 +260,14 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('Preferences'));
+    await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
-    expect(find.text('When do you go to sleep?'), findsOneWidget);
+    expect(find.text('Bedtime'), findsOneWidget);
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
 
-    expect(find.text('When do you go to sleep?'), findsNothing);
+    expect(find.text('Bedtime'), findsNothing);
     expect(find.text('Read'), findsOneWidget);
     expect(saves, 0);
   });
@@ -278,10 +278,10 @@ void main() {
     await _pumpStored(tester, stored);
     await tester.pumpAndSettle();
 
-    expect(find.text('No streaks yet.'), findsOneWidget);
+    expect(find.text('No streaks yet'), findsOneWidget);
     await tester.tap(find.byKey(const Key('newStreak')));
     await tester.pumpAndSettle();
-    expect(find.text('I want to focus on...'), findsOneWidget);
+    expect(find.text('Name'), findsOneWidget);
     await tester.enterText(find.byKey(const Key('streakName')), 'Read');
     await _toCreateDates(tester);
     expect(find.text('End date (optional)'), findsOneWidget);
@@ -292,16 +292,9 @@ void main() {
 
     expect(find.text('Save'), findsNothing);
     expect(find.text('Read'), findsOneWidget);
-    expect(find.text('Daily, 1 time per day'), findsOneWidget);
-    expect(
-      find.text(
-        'Ends ${endDate.year.toString().padLeft(4, '0')}-'
-        '${endDate.month.toString().padLeft(2, '0')}-'
-        '${endDate.day.toString().padLeft(2, '0')}',
-      ),
-      findsOneWidget,
-    );
-    expect(find.text('No streaks yet.'), findsNothing);
+    expect(find.text('Once a day'), findsOneWidget);
+    expect(find.text('Ends ${_shownDate(endDate)}'), findsOneWidget);
+    expect(find.text('No streaks yet'), findsNothing);
     expect(stored, hasLength(1));
     expect(stored.single.name, 'Read');
     expect(stored.single.schedule, const DailySchedule(1));
@@ -363,10 +356,10 @@ void main() {
 
     expect(find.text('Create'), findsNothing);
     expect(find.text('Read'), findsOneWidget);
-    expect(find.text('Times started 0'), findsOneWidget);
-    expect(find.text('Longest run 0'), findsOneWidget);
-    expect(find.textContaining('Times succeeded'), findsNothing);
-    expect(find.textContaining('Times failed'), findsNothing);
+    expect(find.bySemanticsLabel('Started 0 times'), findsOneWidget);
+    expect(find.bySemanticsLabel('Longest run 0 days'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp(r'^Succeeded')), findsNothing);
+    expect(find.bySemanticsLabel(RegExp(r'^Missed')), findsNothing);
     expect(find.textContaining('Ends'), findsNothing);
     expect(stored, hasLength(1));
     expect(stored.single.endDate, isNull);
@@ -383,8 +376,8 @@ void main() {
     await tester.tap(find.byKey(const Key('newStreak')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Value name (optional)'), findsOneWidget);
-    expect(find.textContaining('Value you wish to track.'), findsOneWidget);
+    expect(find.text('Track a number (optional)'), findsOneWidget);
+    expect(find.textContaining('follow it on a chart'), findsOneWidget);
 
     await tester.enterText(find.byKey(const Key('streakName')), 'Read');
     await tester.enterText(
@@ -436,11 +429,11 @@ void main() {
 
     await _pumpStored(tester, stored);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Edit'));
+    await tester.tap(find.byTooltip('Edit'));
     await tester.pumpAndSettle();
 
     expect(find.text('Edit streak'), findsOneWidget);
-    expect(find.text('Ends 2026-12-31'), findsOneWidget);
+    expect(find.text('Dec 31, 2026'), findsOneWidget);
     expect(find.text('pages'), findsOneWidget);
     expect(find.text('End date (optional)'), findsNothing);
     expect(_countButton(tester, 'No backing down!').onPressed, isNull);
@@ -455,24 +448,24 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Read nightly'), findsOneWidget);
-    expect(find.text('Daily, 3 times per day'), findsOneWidget);
-    expect(find.text('Times succeeded 0'), findsOneWidget);
-    expect(find.text('Times failed 0'), findsOneWidget);
+    expect(find.text('3 times a day'), findsOneWidget);
+    expect(find.bySemanticsLabel('Succeeded 0 times'), findsOneWidget);
+    expect(find.bySemanticsLabel('Missed 0 times'), findsOneWidget);
     expect(stored.single.valueName, 'pages');
     expect(stored.single.endDate, DateTime.utc(2026, 12, 31));
     expect(stored.single.schedule, const DailySchedule(3));
 
-    await tester.tap(find.text('Edit'));
+    await tester.tap(find.byTooltip('Edit'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Decrease times per day'));
     await tester.pump();
     await tester.tap(find.byKey(const Key('saveStreakEdit')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Daily, 2 times per day'), findsOneWidget);
+    expect(find.text('Twice a day'), findsOneWidget);
     expect(stored.single.schedule, const DailySchedule(2));
 
-    await tester.tap(find.text('Edit'));
+    await tester.tap(find.byTooltip('Edit'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('editStreakCount')), '1');
     await tester.tap(find.byKey(const Key('saveStreakEdit')));
@@ -502,9 +495,9 @@ void main() {
 
     await _pumpStored(tester, stored);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Edit'));
+    await tester.tap(find.byTooltip('Edit'));
     await tester.pumpAndSettle();
-    final wednesday = find.widgetWithText(CheckboxListTile, 'Wednesday');
+    final wednesday = find.byKey(const ValueKey('weekday-wednesday'));
     await tester.ensureVisible(wednesday);
     await tester.tap(wednesday);
     await tester.pump();
@@ -537,7 +530,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Edit'));
+    await tester.tap(find.byTooltip('Edit'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('saveStreakEdit')));
     await tester.pumpAndSettle();
@@ -564,7 +557,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Edit'));
+    await tester.tap(find.byTooltip('Edit'));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const Key('editStreakName')),
@@ -599,7 +592,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Longest run 1'), findsOneWidget);
+    expect(find.bySemanticsLabel('Longest run 1 day'), findsOneWidget);
     expect(find.text('Start'), findsOneWidget);
     expect(saved.single.single.status, RunStatus.ended);
     expect(saved.single.single.outcome, RunOutcome.endedOpen);
@@ -607,7 +600,7 @@ void main() {
     await tester.tap(find.text('Active'));
     await tester.pumpAndSettle();
 
-    expect(find.text('No active streaks.'), findsOneWidget);
+    expect(find.text('Nothing running'), findsOneWidget);
   });
 
   testWidgets('a failed resolution save keeps the loaded run', (tester) async {
@@ -634,14 +627,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('The streak could not be saved.'), findsOneWidget);
-    expect(find.text('Times failed 0'), findsOneWidget);
+    expect(find.bySemanticsLabel('Missed 0 times'), findsOneWidget);
     expect(find.text('Start'), findsNothing);
     expect(reported, hasLength(1));
 
     await tester.tap(find.text('Active'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Check-in'), findsOneWidget);
+    expect(find.text('Check in'), findsOneWidget);
     FlutterError.onError = previous;
   });
 
@@ -680,14 +673,15 @@ void main() {
 
     expect(find.text('You finished Read.'), findsOneWidget);
     expect(find.text('1 day'), findsOneWidget);
-    expect(_dialogText('Times started 2'), findsOneWidget);
-    expect(_dialogText('Longest run 3'), findsOneWidget);
-    expect(find.text('Times succeeded 1'), findsOneWidget);
-    expect(_dialogText('Times failed 1'), findsOneWidget);
+    expect(_dialogStat('Started 2 times'), findsOneWidget);
+    expect(_dialogStat('Longest run 3 days'), findsOneWidget);
+    expect(find.bySemanticsLabel('Succeeded 1 time'), findsOneWidget);
+    expect(_dialogStat('Missed 1 time'), findsOneWidget);
     expect(find.text('Keep this streak active?'), findsOneWidget);
     expect(
       find.text(
-        "You can't fail this streak anymore, but if you keep it active you get a +N badge on this streak, even when it finishes.",
+        "You can't fail it anymore. Keep it running to earn a +N badge for "
+        'every extra full goal, even after it finishes.',
       ),
       findsOneWidget,
     );
@@ -723,8 +717,8 @@ void main() {
 
     expect(find.text('You finished Read.'), findsOneWidget);
     expect(find.text('0 days'), findsOneWidget);
-    expect(_dialogText('Longest run 0'), findsOneWidget);
-    expect(find.text('Times succeeded 1'), findsOneWidget);
+    expect(_dialogStat('Longest run 0 days'), findsOneWidget);
+    expect(find.bySemanticsLabel('Succeeded 1 time'), findsOneWidget);
   });
 
   testWidgets('Finish ends the run and the next dialogue waits', (
@@ -812,7 +806,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Keep it active'));
+    await tester.tap(find.text('Keep going'));
     await tester.pumpAndSettle();
 
     expect(find.text('You finished Read.'), findsNothing);
@@ -825,8 +819,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('You finished Read.'), findsNothing);
-    expect(find.text('Times succeeded 1'), findsOneWidget);
-    expect(find.text('Times failed 0'), findsOneWidget);
+    expect(find.bySemanticsLabel('Succeeded 1 time'), findsOneWidget);
+    expect(find.bySemanticsLabel('Missed 0 times'), findsOneWidget);
     expect(find.text('Start'), findsOneWidget);
     expect(stored.single.status, RunStatus.ended);
     expect(stored.single.outcome, RunOutcome.succeeded);
@@ -919,7 +913,7 @@ void main() {
 
     await tester.tap(find.text('+1'));
     await tester.pump();
-    expect(find.text('+1 days'), findsOneWidget);
+    expect(find.text('Goal completed 1 extra time'), findsOneWidget);
     await _dismissTooltip(tester);
 
     await tester.tap(find.text('Active'));
@@ -928,7 +922,7 @@ void main() {
     expect(find.text('+1'), findsWidgets);
     await tester.tap(find.text('+1').last);
     await tester.pump();
-    expect(find.text('+1 days'), findsOneWidget);
+    expect(find.text('Goal completed 1 extra time'), findsOneWidget);
     await _dismissTooltip(tester);
   });
 
@@ -974,15 +968,15 @@ void main() {
 
     await tester.tap(find.text('+2'));
     await tester.pump();
-    expect(find.text('+2 days'), findsOneWidget);
+    expect(find.text('Goal completed 2 extra times'), findsOneWidget);
     await _dismissTooltip(tester);
 
     await tester.tap(find.text('Active'));
     await tester.pumpAndSettle();
 
-    expect(find.text('No active streaks.'), findsOneWidget);
+    expect(find.text('Nothing running'), findsOneWidget);
 
-    await tester.tap(find.text('My Streaks'));
+    await tester.tap(find.text('Streaks'));
     await tester.pumpAndSettle();
 
     expect(find.text('+2'), findsOneWidget);
@@ -1047,10 +1041,10 @@ void main() {
       now: DateTime.utc(2026, 3, 4, 9),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Edit'));
+    await tester.tap(find.byTooltip('Edit'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Daily, 1 time per day'), findsOneWidget);
+    expect(find.text('Once a day'), findsOneWidget);
     expect(
       find.text("The schedule can't change while a run is active."),
       findsOneWidget,
@@ -1073,7 +1067,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Read nightly'), findsOneWidget);
-    expect(find.text('No active streaks.'), findsNothing);
+    expect(find.text('Nothing running'), findsNothing);
   });
 
   testWidgets('an ended run leaves the schedule editable', (tester) async {
@@ -1095,7 +1089,7 @@ void main() {
       now: DateTime.utc(2026, 3, 8, 9),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Edit'));
+    await tester.tap(find.byTooltip('Edit'));
     await tester.pumpAndSettle();
 
     expect(
@@ -1110,7 +1104,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(definitions.single.schedule, const DailySchedule(2));
-    expect(find.text('Daily, 2 times per day'), findsOneWidget);
+    expect(find.text('Twice a day'), findsOneWidget);
   });
 
   testWidgets('creating a streak starts it today and shows In progress', (
@@ -1130,7 +1124,7 @@ void main() {
     await _openNewStreak(tester, 'Read');
     await _toCreateDates(tester);
 
-    expect(find.text('2026-03-04'), findsOneWidget);
+    expect(find.text('Mar 4, 2026'), findsOneWidget);
 
     await _saveNewStreak(tester);
 
@@ -1145,7 +1139,7 @@ void main() {
     await tester.tap(find.text('Active'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Started 2026-03-04'), findsOneWidget);
+    expect(find.text('Day 1'), findsOneWidget);
   });
 
   testWidgets('the start form explains that a notification time is optional', (
@@ -1171,7 +1165,8 @@ void main() {
     expect(find.byKey(const Key('notificationTime')), findsOneWidget);
     expect(
       find.text(
-        "Optional. This works only if you let this app send notifications. Still a good idea, so you don't miss a check-in by accident.",
+        "A daily nudge so a check-in doesn't slip by. "
+        'Needs notification access.',
       ),
       findsOneWidget,
     );
@@ -1307,7 +1302,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('In progress'), findsOneWidget);
-    expect(find.text('Delete'), findsNothing);
+    expect(
+      find.byKey(ValueKey('delete-${definitions.single.id}')),
+      findsNothing,
+    );
   });
 
   testWidgets('Delete asks first, then hides the streak and keeps its runs', (
@@ -1333,8 +1331,8 @@ void main() {
     expect(_dialogText('Delete this streak?'), findsOneWidget);
     expect(
       _dialogText(
-        '"Read" leaves My Streaks and can\'t be restored. '
-        'Its finished runs stay in your history.',
+        '“Read” will be removed from Streaks. This can\'t be undone, but '
+        'its finished runs stay in History.',
       ),
       findsOneWidget,
     );
@@ -1351,7 +1349,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Delete this streak?'), findsNothing);
-    expect(find.text('No streaks yet.'), findsOneWidget);
+    expect(find.text('No streaks yet'), findsOneWidget);
     expect(definitions.single.deletedAt, DateTime.utc(2026, 3, 8, 9));
     expect(runs, hasLength(1));
     expect(runs.single.status, RunStatus.ended);
@@ -1412,8 +1410,8 @@ void main() {
     expect(_dialogText('Stop this streak?'), findsOneWidget);
     expect(
       _dialogText(
-        'The run ends today. Open streaks don\'t fail, so this won\'t count '
-        'as a failure. You can start it again from My Streaks.',
+        'The run ends today. Open-ended streaks can\'t fail, so this won\'t '
+        'count against you. You can start it again from Streaks.',
       ),
       findsOneWidget,
     );
@@ -1430,12 +1428,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Stop this streak?'), findsNothing);
-    expect(find.text('No active streaks.'), findsOneWidget);
+    expect(find.text('Nothing running'), findsOneWidget);
     expect(runs.single.status, RunStatus.ended);
     expect(runs.single.outcome, RunOutcome.endedOpen);
     expect(runs.single.endedOn, DateTime.utc(2026, 3, 4));
 
-    await tester.tap(find.text('My Streaks'));
+    await tester.tap(find.text('Streaks'));
     await tester.pumpAndSettle();
 
     expect(find.text('In progress'), findsNothing);
@@ -1474,8 +1472,8 @@ void main() {
     expect(_dialogText('Stop this streak?'), findsOneWidget);
     expect(
       _dialogText(
-        'Your goal is 2026-03-10. Stopping before then counts as a failure. '
-        'You can start it again from My Streaks.',
+        'Your goal is Mar 10, 2026. Stopping before then counts as missed. '
+        'You can start it again from Streaks.',
       ),
       findsOneWidget,
     );
@@ -1484,7 +1482,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('closeRunDetail')), findsNothing);
-    expect(find.text('No active streaks.'), findsOneWidget);
+    expect(find.text('Nothing running'), findsOneWidget);
     expect(runs.single.outcome, RunOutcome.failed);
   });
 
@@ -1510,11 +1508,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('stop-run-1')),
-        matching: find.text('Finish'),
-      ),
-      findsOneWidget,
+      tester
+          .widget<IconButton>(find.byKey(const ValueKey('stop-run-1')))
+          .tooltip,
+      'Finish',
     );
 
     await tester.tap(find.byKey(const ValueKey('stop-run-1')));
@@ -1626,17 +1623,17 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('details-run-1')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Kind: Open'), findsOneWidget);
-    expect(find.text('Started 2026-03-04'), findsOneWidget);
-    expect(find.textContaining('Goal '), findsNothing);
+    expect(find.text('Open-ended'), findsOneWidget);
+    expect(find.text('Mar 4, 2026'), findsOneWidget);
+    expect(find.bySemanticsLabel('No end date'), findsOneWidget);
     expect(find.text('No check-ins yet.'), findsOneWidget);
-    expect(find.text('Logged today 0'), findsNothing);
+    expect(find.bySemanticsLabel('Logged today 0'), findsNothing);
 
     await tester.tap(find.byKey(const Key('closeRunDetail')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Kind: Open'), findsNothing);
-    expect(find.text('Logged today 0'), findsOneWidget);
+    expect(find.text('Open-ended'), findsNothing);
+    expect(find.bySemanticsLabel('Logged today 0'), findsOneWidget);
   });
 
   testWidgets('a finite run shows its goal and check-ins newest first', (
@@ -1665,10 +1662,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('details-run-1')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Kind: Finite'), findsOneWidget);
-    expect(find.text('Goal 2026-03-10'), findsOneWidget);
-    final newer = tester.getTopLeft(find.text('2026-03-03: Done'));
-    final older = tester.getTopLeft(find.text('2026-03-02: Done'));
+    expect(find.text('Fixed goal'), findsOneWidget);
+    expect(find.text('Mar 10, 2026'), findsOneWidget);
+    final newer = tester.getTopLeft(find.text('Tue, Mar 3, 2026'));
+    final older = tester.getTopLeft(find.text('Mon, Mar 2, 2026'));
     expect(newer.dy, lessThan(older.dy));
   });
 
@@ -1703,8 +1700,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('details-run-1')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Kind: Extendable'), findsOneWidget);
-    expect(find.text('Goal 2026-03-04'), findsOneWidget);
+    expect(find.text('Past the goal'), findsOneWidget);
+    expect(find.text('Mar 4, 2026'), findsOneWidget);
   });
 
   testWidgets('a check-in from the detail shows on the detail', (tester) async {
@@ -1732,9 +1729,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(checkIns, hasLength(1));
-    expect(find.text('Kind: Open'), findsOneWidget);
+    expect(find.text('Open-ended'), findsOneWidget);
     await tester.scrollUntilVisible(
-      find.text('2026-03-04: 30 pages'),
+      find.text('30 pages'),
       200,
       scrollable: find
           .descendant(
@@ -1743,7 +1740,8 @@ void main() {
           )
           .first,
     );
-    expect(find.text('2026-03-04: 30 pages'), findsOneWidget);
+    expect(find.text('30 pages'), findsOneWidget);
+    expect(find.text('Wed, Mar 4, 2026'), findsOneWidget);
     expect(find.text('No check-ins yet.'), findsNothing);
   });
 
@@ -2004,22 +2002,22 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('details-run-1')));
     await _settle(tester);
 
-    expect(find.text('2026-03-04: Done'), findsOneWidget);
-    expect(find.text('2026-03-03: Done'), findsOneWidget);
-    final shown = find.bySemanticsLabel('Check-in photo, 2026-03-04');
+    expect(find.text('Wed, Mar 4, 2026'), findsOneWidget);
+    expect(find.text('Tue, Mar 3, 2026'), findsOneWidget);
+    final shown = find.bySemanticsLabel('Check-in photo, Mar 4, 2026');
     expect(shown, findsOneWidget);
     expect(tester.getSize(shown).longestSide, 160);
-    expect(find.bySemanticsLabel('Check-in photo, 2026-03-03'), findsNothing);
+    expect(find.bySemanticsLabel('Check-in photo, Mar 3, 2026'), findsNothing);
 
     await tester.tap(find.byKey(const Key('closeRunDetail')));
     await _settle(tester);
-    await tester.tap(find.text('Finished'));
+    await tester.tap(find.text('History'));
     await _settle(tester);
     await tester.tap(find.byKey(const ValueKey('finished-details-run-2')));
     await _settle(tester);
 
-    expect(find.text('2026-03-02: Done'), findsOneWidget);
-    final finishedPhoto = find.bySemanticsLabel('Check-in photo, 2026-03-02');
+    expect(find.text('Mon, Mar 2, 2026'), findsOneWidget);
+    final finishedPhoto = find.bySemanticsLabel('Check-in photo, Mar 2, 2026');
     expect(finishedPhoto, findsOneWidget);
     expect(tester.getSize(finishedPhoto).longestSide, 160);
     expect(tester.takeException(), isNull);
@@ -2061,17 +2059,71 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Active'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('details-run-1')));
-    await _settle(tester);
-    await tester.tap(find.byKey(const Key('firstAndLastPhotos')));
-    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('progress-run-1')));
+    await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('firstAndLastDialog')), findsOneWidget);
     expect(find.text("How it's started"), findsOneWidget);
     expect(find.text("How it's going"), findsOneWidget);
-    expect(find.bySemanticsLabel('Check-in photo, 2026-03-02'), findsWidgets);
-    expect(find.bySemanticsLabel('Check-in photo, 2026-03-03'), findsWidgets);
+    expect(find.text('1 day later'), findsOneWidget);
+
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('firstAndLastDialog')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('details-run-1')));
+    await _settle(tester);
+    await tester.drag(
+      find.byKey(const Key('runDetailList')),
+      const Offset(0, -200),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('firstAndLastPhotos')));
+    await tester.pumpAndSettle();
+
+    expect(find.text("How it's started"), findsOneWidget);
+    expect(find.text("How it's going"), findsOneWidget);
+    expect(find.bySemanticsLabel('Check-in photo, Mar 2, 2026'), findsWidgets);
+    expect(find.bySemanticsLabel('Check-in photo, Mar 3, 2026'), findsWidgets);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('one photo check-in shows no progress reveal', (tester) async {
+    final definition = _made(schedule: const DailySchedule(1));
+    final photos = _freshDir('check-in-progress-single');
+    final pictured = await _photoCheckIn(
+      directory: photos,
+      definitionId: definition.id,
+      runId: 'run-1',
+      day: DateTime.utc(2026, 3, 3),
+      startDate: DateTime.utc(2026, 3, 2),
+      id: 'progressonly',
+      bytes: _tinyJpeg,
+    );
+    final plain = _loggedCheckIn(
+      runId: 'run-1',
+      day: DateTime.utc(2026, 3, 2),
+      startDate: DateTime.utc(2026, 3, 2),
+      id: 'progressplain',
+      existing: [pictured],
+    );
+
+    await _pumpWithRuns(
+      tester,
+      definitions: [definition],
+      runs: [_startedRun(definition.id, DateTime.utc(2026, 3, 2))],
+      checkIns: [pictured, plain],
+      now: DateTime.utc(2026, 3, 4, 9),
+      photoDirectory: photos,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Active'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('progress-run-1')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('details-run-1')));
+    await _settle(tester);
+    expect(find.byKey(const Key('firstAndLastPhotos')), findsNothing);
   });
 
   testWidgets('a sample sketch decodes', (tester) async {
@@ -2124,11 +2176,16 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('details-run-1')));
     await _settle(tester);
+    await tester.drag(
+      find.byKey(const Key('runDetailList')),
+      const Offset(0, -300),
+    );
+    await tester.pumpAndSettle();
 
-    expect(find.text('2026-03-04: Done'), findsOneWidget);
-    expect(find.text('2026-03-03: Done'), findsOneWidget);
-    expect(find.bySemanticsLabel('Check-in photo, 2026-03-04'), findsNothing);
-    expect(find.bySemanticsLabel('Check-in photo, 2026-03-03'), findsNothing);
+    expect(find.text('Wed, Mar 4, 2026'), findsOneWidget);
+    expect(find.text('Tue, Mar 3, 2026'), findsOneWidget);
+    expect(find.bySemanticsLabel('Check-in photo, Mar 4, 2026'), findsNothing);
+    expect(find.bySemanticsLabel('Check-in photo, Mar 3, 2026'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -2160,15 +2217,15 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('details-run-1')));
     await tester.pumpAndSettle();
-    expect(find.text('Kind: Open'), findsOneWidget);
+    expect(find.text('Open-ended'), findsOneWidget);
 
     clock = DateTime.utc(2026, 3, 6, 9);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
 
     expect(stored.single.status, RunStatus.ended);
-    expect(find.text('Kind: Open'), findsNothing);
-    expect(find.text('No active streaks.'), findsOneWidget);
+    expect(find.text('Open-ended'), findsNothing);
+    expect(find.text('Nothing running'), findsOneWidget);
   });
 }
 
@@ -2359,6 +2416,31 @@ Finder _dialogText(String text) {
     matching: find.text(text),
   );
 }
+
+Finder _dialogStat(String label) {
+  return find.descendant(
+    of: find.byType(GlassAlert),
+    matching: find.bySemanticsLabel(label),
+  );
+}
+
+const _months = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+String _shownDate(DateTime date) =>
+    '${_months[date.month - 1]} ${date.day}, ${date.year}';
 
 IconButton _newStreakButton(WidgetTester tester) {
   return tester.widget<IconButton>(find.byKey(const Key('newStreak')));
