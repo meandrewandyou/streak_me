@@ -1,0 +1,78 @@
+import 'dart:io';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:streak_me/home/streak_home.dart';
+import 'package:streak_me/streak/check_in.dart';
+import 'package:streak_me/streak/check_in_photo.dart';
+import 'package:streak_me/streak/definition.dart';
+import 'package:streak_me/streak/local_notifications.dart';
+import 'package:streak_me/streak/run.dart';
+import 'package:streak_me/streak/settings.dart';
+import 'package:streak_me/theme.dart';
+
+class StreakApp extends StatefulWidget {
+  const StreakApp({
+    super.key,
+    required this.loadDefinitions,
+    required this.saveDefinitions,
+    required this.loadRuns,
+    required this.saveRuns,
+    required this.loadCheckIns,
+    required this.saveCheckIns,
+    this.loadSettings,
+    this.saveSettings,
+    this.notifications,
+    this.now,
+    this.photoDirectory,
+    this.pickCheckInPhoto,
+  });
+
+  final Future<List<Definition>> Function() loadDefinitions;
+  final Future<void> Function(List<Definition> definitions) saveDefinitions;
+  final Future<List<Run>> Function() loadRuns;
+  final Future<void> Function(List<Run> runs) saveRuns;
+  final Future<List<CheckIn>> Function() loadCheckIns;
+  final Future<void> Function(List<CheckIn> checkIns) saveCheckIns;
+  final Future<Settings?> Function()? loadSettings;
+  final Future<void> Function(Settings settings)? saveSettings;
+  final LocalStreakNotifications? notifications;
+  final DateTime Function()? now;
+  final Directory? photoDirectory;
+  final PickCheckInPhoto? pickCheckInPhoto;
+
+  @override
+  State<StreakApp> createState() => _StreakAppState();
+}
+
+class _StreakAppState extends State<StreakApp> {
+  ThemePreference _theme = ThemePreference.light;
+
+  void _showTheme(ThemePreference theme) {
+    if (_theme == theme) return;
+    setState(() => _theme = theme);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Streakme',
+      debugShowCheckedModeBanner: false,
+      theme: streakTheme(_theme),
+      home: StreakHome(
+        loadDefinitions: widget.loadDefinitions,
+        saveDefinitions: widget.saveDefinitions,
+        loadRuns: widget.loadRuns,
+        saveRuns: widget.saveRuns,
+        loadCheckIns: widget.loadCheckIns,
+        saveCheckIns: widget.saveCheckIns,
+        loadSettings: widget.loadSettings,
+        saveSettings: widget.saveSettings,
+        notifications: widget.notifications,
+        now: widget.now,
+        photoDirectory: widget.photoDirectory,
+        pickCheckInPhoto: widget.pickCheckInPhoto,
+        onTheme: _showTheme,
+      ),
+    );
+  }
+}

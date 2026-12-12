@@ -1,0 +1,1706 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:streak_me/chart/tracked_value_chart.dart';
+import 'package:streak_me/check_in/check_in_display.dart';
+import 'package:streak_me/check_in/log_check_in_form.dart';
+import 'package:streak_me/check_in/progress_reveal.dart';
+import 'package:streak_me/editor/delete_dialogue.dart';
+import 'package:streak_me/editor/edit_streak_form.dart';
+import 'package:streak_me/editor/streak_form.dart';
+import 'package:streak_me/home/empty_state.dart';
+import 'package:streak_me/home/new_streak_button.dart';
+import 'package:streak_me/home/outcome_mark.dart';
+import 'package:streak_me/home/progress_thumbs.dart';
+import 'package:streak_me/home/tab_pill.dart';
+import 'package:streak_me/home/today_ring.dart';
+import 'package:streak_me/run/finish_dialogue.dart';
+import 'package:streak_me/run/start_run_form.dart';
+import 'package:streak_me/run/stop_dialogue.dart';
+import 'package:streak_me/settings/preferences_dialogue.dart';
+import 'package:streak_me/streak/chart_days.dart';
+import 'package:streak_me/streak/check_in.dart';
+import 'package:streak_me/streak/check_in_photo.dart';
+import 'package:streak_me/streak/definition.dart';
+import 'package:streak_me/streak/local_notifications.dart';
+import 'package:streak_me/streak/notification_answer.dart';
+import 'package:streak_me/streak/notification_plan.dart';
+import 'package:streak_me/streak/resolve_day.dart';
+import 'package:streak_me/streak/run.dart';
+import 'package:streak_me/streak/settings.dart';
+import 'package:streak_me/streak/streak_stats.dart';
+import 'package:streak_me/theme.dart';
+import 'package:streak_me/ui/calendar_text.dart';
+import 'package:streak_me/ui/streak_copy.dart';
+import 'package:streak_me/ui/streak_summary.dart';
+import 'package:streak_me/widgets/fact_rows.dart';
+import 'package:streak_me/widgets/glass_page.dart';
+import 'package:streak_me/widgets/leave_icon.dart';
+import 'package:streak_me/widgets/message_banner.dart';
+import 'package:streak_me/widgets/stat_row.dart';
+import 'package:streak_me/widgets/status_pill.dart';
+import 'package:streak_me/widgets/streak_mark.dart';
+
+enum _HomeLoad { waiting, ready, failed }
+
+class StreakHome extends StatefulWidget {
+  const StreakHome({
+    super.key,
+    required this.loadDefinitions,
+    required this.saveDefinitions,
+    required this.loadRuns,
+    required this.saveRuns,
+    required this.loadCheckIns,
+    required this.saveCheckIns,
+    this.loadSettings,
+    this.saveSettings,
+    this.notifications,
+    this.now,
+    this.photoDirectory,
+    this.pickCheckInPhoto,
+    required this.onTheme,
+  });
+
+  final Future<List<Definition>> Function() loadDefinitions;
+  final Future<void> Function(List<Definition> definitions) saveDefinitions;
+  final Future<List<Run>> Function() loadRuns;
+  final Future<void> Function(List<Run> runs) saveRuns;
+  final Future<List<CheckIn>> Function() loadCheckIns;
+  final Future<void> Function(List<CheckIn> checkIns) saveCheckIns;
+  final Future<Settings?> Function()? loadSettings;
+  final Future<void> Function(Settings settings)? saveSettings;
+  final LocalStreakNotifications? notifications;
+  final DateTime Function()? now;
+  final Directory? photoDirectory;
+  final PickCheckInPhoto? pickCheckInPhoto;
+  final ValueChanged<ThemePreference> onTheme;
+
+  @override
+  State<StreakHome> createState() => _StreakHomeState();
+}
+
+class _StreakHomeState extends State<StreakHome>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  _HomeLoad _load = _HomeLoad.waiting;
+  List<Definition> _definitions = const [];
+  List<Run> _runs = const [];
+  List<CheckIn> _checkIns = const [];
+  String? _saveError;
+  Timer? _midnightTimer;
+  bool _showingFinish = false;
+  String? _openRunId;
+  String? _openFinishedRunId;
+  Settings? _settings;
+  var _settingsMissing = false;
+  var _settingsUnreadable = false;
+  var _preferencesOpen = false;
+  ({String? actionId, String? payload})? _pendingTap;
+  var _handledLaunch = false;
+  late final TabController _tabs;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _tabs = TabController(length: 3, vsync: this);
+    widget.notifications?.listen(_onNotification);
+    _reload();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _midnightTimer?.cancel();
+    _tabs.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || _load != _HomeLoad.ready) return;
+    _applyResolution(_definitions, _runs, _checkIns);
+    _refreshStoredPermission();
+  }
+
+  DateTime _now() => (widget.now ?? DateTime.now)();
+
+  DateTime _today() => localCalendarDay(_now());
+
+  Weekday _weekStartsOn() => _settings?.weekStartsOn ?? Weekday.monday;
+
+  Future<void> _ensureSleepWindow() async {
+    final load = widget.loadSettings;
+    final save = widget.saveSettings;
+    if (load == null || save == null) return;
+    try {
+      final stored = await load();
+      if (stored != null) {
+        _settings = stored;
+        _settingsMissing = false;
+        _settingsUnreadable = false;
+        widget.onTheme(stored.theme);
+        return;
+      }
+      _settings = null;
+      _settingsMissing = true;
+      _settingsUnreadable = false;
+    } on FormatException {
+      _settings = null;
+      _settingsMissing = false;
+      _settingsUnreadable = true;
+    } catch (error, stackTrace) {
+      _settings = null;
+      _settingsMissing = false;
+      _settingsUnreadable = true;
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'streak home',
+          context: ErrorDescription('while reading the sleep window'),
+        ),
+      );
+    }
+  }
+
+  void _scheduleFirstPreferences() {
+    if (!_settingsMissing || _preferencesOpen || !mounted) return;
+    _preferencesOpen = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        _preferencesOpen = false;
+        return;
+      }
+      _openPreferences(firstRun: true);
+    });
+  }
+
+  Future<void> _refreshStoredPermission() async {
+    final notifications = widget.notifications;
+    final save = widget.saveSettings;
+    final stored = _settings;
+    if (notifications == null || save == null || stored == null) return;
+    bool granted;
+    try {
+      final enabled = await notifications.notificationsGranted();
+      if (!mounted || enabled == null) return;
+      granted = enabled;
+    } catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'streak home',
+          context: ErrorDescription('while reading notification permission'),
+        ),
+      );
+      return;
+    }
+    final permission = granted
+        ? NotificationPermission.granted
+        : NotificationPermission.denied;
+    if (stored.notificationPermission == permission) return;
+    final next = stored.withPreferences(
+      updatedAt: _now(),
+      sleepWindowStart: stored.sleepWindowStart,
+      sleepWindowEnd: stored.sleepWindowEnd,
+      weekStartsOn: stored.weekStartsOn,
+      notificationPermission: permission,
+    );
+    try {
+      await save(next);
+    } catch (error, stackTrace) {
+      if (mounted && _saveError == null) {
+        setState(() => _saveError = 'Settings could not be saved.');
+      }
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'streak home',
+          context: ErrorDescription('while saving notification permission'),
+        ),
+      );
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _settings = next);
+  }
+
+  Future<void> _saveTheme(ThemePreference theme) async {
+    final stored = _settings;
+    final save = widget.saveSettings;
+    if (stored == null || save == null || stored.theme == theme) return;
+    final next = stored.withTheme(updatedAt: _now(), theme: theme);
+    try {
+      await save(next);
+    } catch (error, stackTrace) {
+      if (mounted && _saveError == null) {
+        setState(() => _saveError = 'Settings could not be saved.');
+      }
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'streak home',
+          context: ErrorDescription('while saving the theme'),
+        ),
+      );
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _settings = next);
+    widget.onTheme(next.theme);
+  }
+
+  Future<void> _openPreferences({required bool firstRun}) async {
+    if (!firstRun) {
+      if (_preferencesOpen || !mounted) return;
+      _preferencesOpen = true;
+    }
+    try {
+      if (_settingsUnreadable) {
+        await showDialog<void>(
+          context: context,
+          builder: (context) => GlassAlert(
+            content: const Text('Settings could not be read.'),
+            actions: [
+              leaveIcon(
+                context,
+                back: false,
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ],
+          ),
+        );
+        return;
+      }
+      final save = widget.saveSettings;
+      if (save == null) return;
+      final saved = await showDialog<Settings>(
+        context: context,
+        barrierDismissible: !firstRun,
+        builder: (context) => PopScope(
+          canPop: !firstRun,
+          child: PreferencesDialogue(
+            firstRun: firstRun,
+            existing: _settings,
+            now: _now,
+            notifications: widget.notifications,
+            saveSettings: save,
+          ),
+        ),
+      );
+      if (saved == null || !mounted) return;
+      setState(() {
+        _settings = saved;
+        _settingsMissing = false;
+        _settingsUnreadable = false;
+      });
+      widget.onTheme(saved.theme);
+      await _syncNotifications();
+    } finally {
+      _preferencesOpen = false;
+    }
+  }
+
+  Future<void> _reload() async {
+    try {
+      final definitions = await widget.loadDefinitions();
+      final runs = await widget.loadRuns();
+      final checkIns = await widget.loadCheckIns();
+      if (!mounted) return;
+      await _ensureSleepWindow();
+      if (!mounted) return;
+      await _applyResolution(definitions, runs, checkIns);
+    } on FormatException {
+      if (!mounted) return;
+      setState(() => _load = _HomeLoad.failed);
+    } catch (error, stackTrace) {
+      if (mounted) {
+        setState(() => _load = _HomeLoad.failed);
+      }
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'streak home',
+          context: ErrorDescription('while loading saved streaks'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _openForm() async {
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) => StreakForm(
+        existing: _definitions,
+        saveDefinitions: widget.saveDefinitions,
+        existingRuns: _runs,
+        saveRuns: widget.saveRuns,
+        today: _today(),
+      ),
+    );
+    if (saved == true) {
+      await _reload();
+    }
+  }
+
+  Future<void> _openEdit(Definition definition) async {
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (context) => EditStreakForm(
+          definition: definition,
+          existing: _definitions,
+          saveDefinitions: widget.saveDefinitions,
+          scheduleLocked: _hasActiveRun(definition.id),
+        ),
+      ),
+    );
+    if (saved == true) {
+      await _reload();
+    }
+  }
+
+  Future<void> _openDelete(Definition definition) async {
+    final deleted = await showDialog<bool>(
+      context: context,
+      builder: (context) => DeleteDialogue(
+        definition: definition,
+        definitions: _definitions,
+        saveDefinitions: widget.saveDefinitions,
+        now: _now,
+      ),
+    );
+    if (deleted == true && mounted) await _reload();
+  }
+
+  Future<void> _openStop(Definition definition, Run run) async {
+    final stopped = await showDialog<bool>(
+      context: context,
+      builder: (context) => StopDialogue(
+        definition: definition,
+        run: run,
+        runs: _runs,
+        checkIns: _checkIns,
+        saveRuns: widget.saveRuns,
+        now: _now,
+        weekStartsOn: _weekStartsOn(),
+      ),
+    );
+    if (stopped == true && mounted) await _reload();
+  }
+
+  Future<void> _openStart(Definition definition) async {
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (context) => StartRunForm(
+          definition: definition,
+          existing: _runs,
+          saveRuns: widget.saveRuns,
+        ),
+      ),
+    );
+    if (saved == true) {
+      await _reload();
+    }
+  }
+
+  Future<void> _openLog(Definition definition, Run run) async {
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) => LogCheckInForm(
+        definition: definition,
+        run: run,
+        existing: _checkIns,
+        saveCheckIns: widget.saveCheckIns,
+        now: widget.now,
+        photoDirectory: widget.photoDirectory,
+        pickCheckInPhoto: widget.pickCheckInPhoto,
+      ),
+    );
+    if (saved == true && mounted) {
+      _tabs.index = 1;
+      await _reload();
+    }
+  }
+
+  bool _hasActiveRun(String definitionId) {
+    for (final run in _runs) {
+      if (run.definitionId == definitionId && run.status == RunStatus.active) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  Future<void> _applyResolution(
+    List<Definition> definitions,
+    List<Run> runs,
+    List<CheckIn> checkIns,
+  ) async {
+    if (!mounted) return;
+    final now = _now();
+    final resolved = [
+      for (final run in runs)
+        resolveDay(
+          run: run,
+          definition: _definitionIn(definitions, run),
+          checkIns: checkIns,
+          now: now,
+          weekStartsOn: _weekStartsOn(),
+        ).run,
+    ];
+    if (!_sameRuns(runs, resolved)) {
+      try {
+        await widget.saveRuns(resolved);
+      } catch (error, stackTrace) {
+        if (!mounted) return;
+        setState(() {
+          _definitions = definitions;
+          _runs = runs;
+          _checkIns = checkIns;
+          _load = _HomeLoad.ready;
+          _saveError = 'The streak could not be saved.';
+        });
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: error,
+            stack: stackTrace,
+            library: 'streak home',
+            context: ErrorDescription('while saving a resolved run'),
+          ),
+        );
+        await _refreshStoredPermission();
+        _scheduleMidnight();
+        _scheduleFirstPreferences();
+        await _deliverNotifications();
+        return;
+      }
+      runs = resolved;
+    }
+    if (!mounted) return;
+    setState(() {
+      _definitions = definitions;
+      _runs = runs;
+      _checkIns = checkIns;
+      _load = _HomeLoad.ready;
+      _saveError = null;
+    });
+    await _refreshStoredPermission();
+    _scheduleMidnight();
+    _scheduleFinish();
+    _scheduleFirstPreferences();
+    await _deliverNotifications();
+  }
+
+  void _onNotification(String? actionId, String? payload) {
+    _pendingTap = (actionId: actionId, payload: payload);
+    if (_load != _HomeLoad.ready) return;
+    final pending = _pendingTap;
+    _pendingTap = null;
+    if (pending == null) return;
+    _applyAnswer(pending.actionId, pending.payload);
+  }
+
+  Future<void> _deliverNotifications() async {
+    await _syncNotifications();
+    if (!mounted || _load != _HomeLoad.ready) return;
+    if (!_handledLaunch) {
+      _handledLaunch = true;
+      try {
+        final launch = await widget.notifications?.launchResponse();
+        if (launch != null) {
+          _pendingTap ??= (actionId: launch.actionId, payload: launch.payload);
+        }
+      } catch (error, stackTrace) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: error,
+            stack: stackTrace,
+            library: 'streak notifications',
+            context: ErrorDescription('while reading the opening notification'),
+          ),
+        );
+      }
+    }
+    final pending = _pendingTap;
+    if (pending == null || !mounted) return;
+    _pendingTap = null;
+    await _applyAnswer(pending.actionId, pending.payload);
+  }
+
+  Future<void> _syncNotifications() async {
+    final notifications = widget.notifications;
+    if (notifications == null) return;
+    final stored = _settings;
+    final window = stored == null
+        ? const SleepWindow(
+            start: NotificationTime(22, 0),
+            end: NotificationTime(23, 0),
+          )
+        : SleepWindow(
+            start: stored.sleepWindowStart,
+            end: stored.sleepWindowEnd,
+          );
+    var plan = planNotifications(
+      definitions: _definitions,
+      runs: _runs,
+      checkIns: _checkIns,
+      sleepWindow: window,
+      now: _now(),
+      weekStartsOn: _weekStartsOn(),
+    );
+    if (stored == null) {
+      plan = NotificationPlan(
+        questions: plan.questions,
+        sleepReminders: const [],
+      );
+    }
+    await notifications.sync(
+      plan: plan,
+      definitions: _definitions,
+      runs: _runs,
+    );
+  }
+
+  Future<void> _applyAnswer(String? actionId, String? payload) async {
+    final result = answerNotification(
+      actionId: actionId,
+      payload: payload,
+      definitions: _definitions,
+      runs: _runs,
+      now: _now(),
+    );
+    switch (result) {
+      case AnswerIgnored():
+        return;
+      case AnswerOpenStreak(:final runId):
+        if (!mounted) return;
+        setState(() {
+          _tabs.index = 1;
+          _openRunId = runId;
+        });
+      case AnswerOpenLog(:final runId):
+        Run? run;
+        for (final candidate in _runs) {
+          if (candidate.id == runId) {
+            run = candidate;
+            break;
+          }
+        }
+        if (run == null) return;
+        final definition = _definitionIn(_definitions, run);
+        if (definition == null || !mounted) return;
+        await _openLog(definition, run);
+      case AnswerOpenActive():
+        if (!mounted) return;
+        setState(() {
+          _tabs.index = 1;
+          _openRunId = null;
+        });
+    }
+  }
+
+  void _scheduleMidnight() {
+    _midnightTimer?.cancel();
+    final now = _now();
+    var nextMidnight = DateTime(now.year, now.month, now.day + 1);
+    if (!nextMidnight.isAfter(now)) {
+      nextMidnight = nextMidnight.add(const Duration(days: 1));
+    }
+    _midnightTimer = Timer(nextMidnight.difference(now), () {
+      if (!mounted || _load != _HomeLoad.ready) return;
+      _applyResolution(_definitions, _runs, _checkIns);
+    });
+  }
+
+  void _scheduleFinish() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _offerFinish();
+    });
+  }
+
+  Future<void> _offerFinish() async {
+    if (!mounted || _showingFinish || _saveError != null) return;
+    final now = _now();
+    Run? waiting;
+    for (final run in _runs) {
+      final resolution = resolveDay(
+        run: run,
+        definition: _definitionIn(_definitions, run),
+        checkIns: _checkIns,
+        now: now,
+        weekStartsOn: _weekStartsOn(),
+      );
+      if (!resolution.awaitingChoice) continue;
+      waiting = resolution.run;
+      break;
+    }
+    if (waiting == null) return;
+    final definition = _definitionIn(_definitions, waiting);
+    if (definition == null) return;
+    final run = waiting;
+    _showingFinish = true;
+    final saved = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => FinishDialogue(
+        definition: definition,
+        run: run,
+        runs: _runs,
+        checkIns: _checkIns,
+        saveRuns: widget.saveRuns,
+        now: _now,
+        weekStartsOn: _weekStartsOn(),
+      ),
+    );
+    _showingFinish = false;
+    if (saved == true && mounted) await _reload();
+  }
+
+  int _loggedToday(Run run) {
+    final today = _today();
+    var count = 0;
+    for (final checkIn in _checkIns) {
+      if (checkIn.runId != run.id ||
+          !sameCalendarDay(checkIn.calendarDay, today)) {
+        continue;
+      }
+      count += 1;
+    }
+    return count;
+  }
+
+  Definition? _definitionFor(Run run) {
+    for (final definition in _definitions) {
+      if (definition.id == run.definitionId) return definition;
+    }
+    return null;
+  }
+
+  Run? _openFinishedRun() {
+    final id = _openFinishedRunId;
+    if (id == null) return null;
+    for (final run in _runs) {
+      if (run.id != id || run.status != RunStatus.ended) continue;
+      final definition = _definitionFor(run);
+      if (definition == null || definition.deletedAt != null) return null;
+      return run;
+    }
+    return null;
+  }
+
+  Run? _openRun() {
+    for (final run in _runs) {
+      if (run.id == _openRunId &&
+          run.status == RunStatus.active &&
+          _definitionFor(run) != null) {
+        return run;
+      }
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ready = _load == _HomeLoad.ready;
+    return PopScope(
+      canPop: _openRun() == null && _openFinishedRun() == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        setState(() {
+          if (_openRun() != null) {
+            _openRunId = null;
+          } else {
+            _openFinishedRunId = null;
+          }
+        });
+      },
+      child: _scaffold(ready),
+    );
+  }
+
+  Widget _scaffold(bool ready) {
+    final detailOpen =
+        ready && (_openRun() != null || _openFinishedRun() != null);
+    return GlassPage(
+      extendBody: true,
+      body: BackdropGroup(
+        child: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              _header(),
+              Expanded(child: ready ? _readyBody() : _waitingBody()),
+            ],
+          ),
+        ),
+      ),
+      bottomNavigationBar: _bottomBar(ready: ready, detailOpen: detailOpen),
+    );
+  }
+
+  Widget _header() {
+    final text = Theme.of(context).textTheme;
+    final palette = StreakPalette.of(context);
+    final now = _now();
+    final dark = _settings?.theme == ThemePreference.dark;
+    final canTheme = _settings != null && widget.saveSettings != null;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 16, 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _longDate(now).toUpperCase(),
+                  style: text.labelSmall?.copyWith(color: palette.muted),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  _greeting(now),
+                  style: text.headlineMedium,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          GlassIconButton(
+            tooltip: dark ? 'Light theme' : 'Dark theme',
+            icon: dark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+            onPressed: canTheme
+                ? () => _saveTheme(
+                    dark ? ThemePreference.light : ThemePreference.dark,
+                  )
+                : null,
+          ),
+          const SizedBox(width: 8),
+          GlassIconButton(
+            tooltip: 'Settings',
+            icon: Icons.tune_rounded,
+            onPressed: widget.loadSettings == null
+                ? null
+                : () => _openPreferences(firstRun: false),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _bottomBar({required bool ready, required bool detailOpen}) {
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+        child: Row(
+          children: [
+            Expanded(
+              child: TabPill(
+                controller: _tabs,
+                enabled: ready,
+                tabs: const [
+                  (Icons.local_fire_department_rounded, 'Streaks'),
+                  (Icons.bolt_rounded, 'Active'),
+                  (Icons.history_rounded, 'History'),
+                ],
+              ),
+            ),
+            if (!detailOpen) ...[
+              const SizedBox(width: 12),
+              NewStreakButton(onPressed: ready ? _openForm : null),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _waitingBody() {
+    if (_load == _HomeLoad.failed) {
+      return const EmptyState(
+        icon: Icons.error_outline_rounded,
+        tone: GlassTint.failure,
+        title: 'Something went wrong',
+        message: 'The saved streaks could not be read.',
+      );
+    }
+    return const Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox.square(
+            dimension: 28,
+            child: CircularProgressIndicator(strokeWidth: 3),
+          ),
+          SizedBox(height: 16),
+          Text('Loading streaks'),
+        ],
+      ),
+    );
+  }
+
+  Widget _readyBody() {
+    return Column(
+      children: [
+        if (_saveError != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: MessageBanner(message: _saveError!),
+          ),
+        Expanded(
+          child: TabBarView(
+            controller: _tabs,
+            children: [_definitionList(), _activeTab(), _finishedTab()],
+          ),
+        ),
+      ],
+    );
+  }
+
+  EdgeInsets _listPadding() => EdgeInsets.fromLTRB(
+    16,
+    4,
+    16,
+    120 + MediaQuery.viewPaddingOf(context).bottom,
+  );
+
+  Widget _definitionList() {
+    final listed = newestFirst([
+      for (final definition in _definitions)
+        if (definition.deletedAt == null) definition,
+    ], _runs);
+    if (listed.isEmpty) {
+      return const EmptyState(
+        icon: Icons.local_fire_department_rounded,
+        title: 'No streaks yet',
+        message: 'Tap + to set up your first one.',
+      );
+    }
+    return ListView.separated(
+      padding: _listPadding(),
+      itemCount: listed.length,
+      separatorBuilder: (context, index) => const SizedBox(height: 12),
+      itemBuilder: (context, index) {
+        final definition = listed[index];
+        return _definitionCard(definition, _hasActiveRun(definition.id));
+      },
+    );
+  }
+
+  Widget _definitionCard(Definition definition, bool active) {
+    final text = Theme.of(context).textTheme;
+    final palette = StreakPalette.of(context);
+    final endDate = definition.endDate;
+    return GlassCard(
+      padding: const EdgeInsets.fromLTRB(16, 14, 6, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              StreakMark(active: active),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _nameRow(
+                      definition.name,
+                      _badgeCount(definition.id, _runs),
+                      text.titleMedium,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      describeSchedule(definition.schedule),
+                      style: text.bodySmall?.copyWith(color: palette.muted),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                key: ValueKey('edit-${definition.id}'),
+                tooltip: 'Edit',
+                onPressed: () => _openEdit(definition),
+                icon: const Icon(Icons.edit_outlined, size: 21),
+              ),
+              if (!active)
+                IconButton(
+                  key: ValueKey('delete-${definition.id}'),
+                  tooltip: 'Delete',
+                  onPressed: () => _openDelete(definition),
+                  icon: const Icon(Icons.delete_outline_rounded, size: 22),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Padding(
+            padding: const EdgeInsets.only(right: 10),
+            child: StatRow(stats: statsFor(definition, _runs, _today())),
+          ),
+          const SizedBox(height: 14),
+          Padding(
+            padding: const EdgeInsets.only(right: 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: endDate == null
+                        ? const StatusPill(
+                            icon: Icons.all_inclusive_rounded,
+                            label: 'No end date',
+                          )
+                        : StatusPill(
+                            icon: Icons.flag_rounded,
+                            label: 'Ends ${formatDate(endDate)}',
+                          ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                if (active)
+                  const StatusPill(
+                    icon: Icons.bolt_rounded,
+                    label: 'In progress',
+                    tone: GlassTint.success,
+                  )
+                else
+                  FilledButton.icon(
+                    key: ValueKey('start-${definition.id}'),
+                    onPressed: () => _openStart(definition),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 40),
+                      padding: const EdgeInsets.fromLTRB(12, 0, 18, 0),
+                    ),
+                    icon: const Icon(Icons.play_arrow_rounded),
+                    label: const Text('Start'),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _activeTab() {
+    final open = _openRun();
+    if (open == null) return _activeList();
+    return _runDetail(_definitionFor(open)!, open);
+  }
+
+  Widget _activeList() {
+    final active = [
+      for (final run in _runs)
+        if (run.status == RunStatus.active && _definitionFor(run) != null) run,
+    ].indexed.toList();
+    active.sort((a, b) {
+      final byStart = b.$2.createdAt.compareTo(a.$2.createdAt);
+      return byStart != 0 ? byStart : a.$1.compareTo(b.$1);
+    });
+    final runs = [for (final (_, run) in active) run];
+    if (runs.isEmpty) {
+      return const EmptyState(
+        icon: Icons.bolt_rounded,
+        title: 'Nothing running',
+        message: 'Start one from Streaks and check in here every day.',
+      );
+    }
+    return ListView.separated(
+      padding: _listPadding(),
+      itemCount: runs.length,
+      separatorBuilder: (context, index) => const SizedBox(height: 12),
+      itemBuilder: (context, index) {
+        final run = runs[index];
+        return _activeCard(_definitionFor(run)!, run);
+      },
+    );
+  }
+
+  Widget _activeCard(Definition definition, Run run) {
+    final text = Theme.of(context).textTheme;
+    final palette = StreakPalette.of(context);
+    return GlassCard(
+      padding: const EdgeInsets.fromLTRB(16, 16, 6, 16),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              TodayRing(
+                logged: _loggedToday(run),
+                required: _requiredOn(definition, _today()),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _nameRow(
+                      definition.name,
+                      _badgeCount(definition.id, _runs),
+                      text.titleMedium,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _dayLine(definition, run),
+                      style: text.bodySmall?.copyWith(color: palette.muted),
+                    ),
+                  ],
+                ),
+              ),
+              ?_progressIconButton(run),
+              IconButton(
+                key: ValueKey('details-${run.id}'),
+                tooltip: 'Details',
+                onPressed: () => setState(() => _openRunId = run.id),
+                icon: const Icon(Icons.chevron_right_rounded, size: 28),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Padding(
+            padding: const EdgeInsets.only(right: 10),
+            child: _runActions(definition, run),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _runActions(Definition definition, Run run) {
+    return Row(
+      children: [
+        Expanded(child: _checkInButton(definition, run)),
+        const SizedBox(width: 10),
+        _stopButton(definition, run),
+      ],
+    );
+  }
+
+  String _dayLine(Definition definition, Run run) {
+    final today = _today();
+    if (isBeforeCalendarDay(today, run.startDate)) {
+      return 'Starts ${formatDate(run.startDate)}';
+    }
+    final day = inclusiveDayCount(run.startDate, today);
+    final goal = run.plannedEndDate ?? definition.endDate;
+    if (goal == null || goal.isBefore(run.startDate)) return 'Day $day';
+    final length = inclusiveDayCount(run.startDate, goal);
+    if (day > length) return 'Day $day · Goal reached';
+    return 'Day $day of $length';
+  }
+
+  Widget _runDetail(Definition definition, Run run) {
+    final goal = run.plannedEndDate ?? definition.endDate;
+    final checkIns = checkInsForRun(run.id, _checkIns);
+    final today = _today();
+    final days = isBeforeCalendarDay(today, run.startDate)
+        ? 0
+        : inclusiveDayCount(run.startDate, today);
+    return _detailView(
+      closeKey: const Key('closeRunDetail'),
+      onClose: () => setState(() => _openRunId = null),
+      definition: definition,
+      run: run,
+      copies: run.extensionCount,
+      days: days,
+      goal: goal,
+      checkIns: checkIns,
+      facts: [
+        ('Type', _kindWord(runKind(run, definition))),
+        ('Started', formatDate(run.startDate)),
+        if (goal != null) ('Goal', formatDate(goal)),
+      ],
+      actions: _runActions(definition, run),
+    );
+  }
+
+  Widget _detailView({
+    required Key closeKey,
+    required VoidCallback onClose,
+    required Definition definition,
+    required Run run,
+    required int copies,
+    required int days,
+    required DateTime? goal,
+    required List<CheckIn> checkIns,
+    required List<(String, String)> facts,
+    GlassTint tint = GlassTint.neutral,
+    Widget? status,
+    Widget? actions,
+  }) {
+    final text = Theme.of(context).textTheme;
+    final palette = StreakPalette.of(context);
+    final goalDays = goal == null || goal.isBefore(run.startDate)
+        ? null
+        : inclusiveDayCount(run.startDate, goal);
+    final chart = _trackedValueChart(definition, run);
+    final progress = _progressTile(checkIns);
+    return ListView(
+      key: const Key('runDetailList'),
+      padding: _listPadding(),
+      children: [
+        Row(
+          children: [
+            GlassIconButton(
+              buttonKey: closeKey,
+              tooltip: 'Back',
+              icon: Icons.arrow_back_rounded,
+              onPressed: onClose,
+            ),
+            const Spacer(),
+            ?status,
+          ],
+        ),
+        const SizedBox(height: 16),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _nameRow(definition.name, copies, text.headlineSmall),
+              const SizedBox(height: 4),
+              Text(
+                describeSchedule(definition.schedule),
+                style: text.bodyMedium?.copyWith(color: palette.muted),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        GlassCard(
+          tint: tint,
+          child: Column(
+            children: [
+              StatRow(
+                stats: [
+                  (
+                    label: days == 1 ? 'Day' : 'Days',
+                    value: '$days',
+                    semantics: dayLengthPhrase(days),
+                  ),
+                  (
+                    label: 'Check-ins',
+                    value: '${checkIns.length}',
+                    semantics:
+                        '${checkIns.length} ${checkIns.length == 1 ? 'check-in' : 'check-ins'}',
+                  ),
+                  (
+                    label: 'Goal',
+                    value: goalDays == null ? '∞' : '${goalDays}d',
+                    semantics: goalDays == null
+                        ? 'No end date'
+                        : '${dayLengthPhrase(goalDays)} goal',
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              FactRows(facts: facts),
+            ],
+          ),
+        ),
+        if (actions != null) ...[const SizedBox(height: 16), actions],
+        if (progress != null) ...[const SizedBox(height: 16), progress],
+        if (chart != null) ...[const SizedBox(height: 16), chart],
+        const SizedBox(height: 24),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Text('Check-ins', style: text.titleMedium),
+        ),
+        const SizedBox(height: 8),
+        GlassCard(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          child: checkIns.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  child: Text(
+                    'No check-ins yet.',
+                    style: text.bodyMedium?.copyWith(color: palette.muted),
+                  ),
+                )
+              : Column(
+                  children: [
+                    for (final (index, checkIn) in checkIns.indexed) ...[
+                      if (index > 0) const Divider(height: 1),
+                      _checkInRecord(checkIn, definition.valueName),
+                    ],
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget? _trackedValueChart(Definition definition, Run run) {
+    final valueName = definition.valueName;
+    if (valueName == null) return null;
+    final days = chartDaysForRun(run.id, _checkIns);
+    for (final day in days) {
+      if (day.total != null) {
+        final text = Theme.of(context).textTheme;
+        final palette = StreakPalette.of(context);
+        return GlassCard(
+          padding: const EdgeInsets.fromLTRB(12, 16, 16, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(left: 4),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.show_chart_rounded,
+                      size: 20,
+                      color: palette.accentInk,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${capitalized(valueName)} per day',
+                        style: text.titleSmall,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              TrackedValueChart(
+                valueName: valueName,
+                days: days,
+                checkIns: checkInsForRun(run.id, _checkIns),
+                photoDirectory: widget.photoDirectory,
+              ),
+            ],
+          ),
+        );
+      }
+    }
+    return null;
+  }
+
+  Widget _stopButton(Definition definition, Run run) {
+    final palette = StreakPalette.of(context);
+    final kind = runKind(run, definition);
+    final extendable = kind == RunKind.extendable;
+    return IconButton(
+      key: ValueKey('stop-${run.id}'),
+      tooltip: extendable ? 'Finish' : 'Stop',
+      onPressed: () => _openStop(definition, run),
+      style: IconButton.styleFrom(
+        fixedSize: const Size.square(48),
+        foregroundColor: kind == RunKind.finite
+            ? palette.dangerInk
+            : palette.ink,
+        side: BorderSide(color: palette.muted.withValues(alpha: 0.35)),
+      ),
+      icon: Icon(extendable ? Icons.flag_rounded : Icons.stop_rounded),
+    );
+  }
+
+  Widget _checkInButton(Definition definition, Run run) {
+    final palette = StreakPalette.of(context);
+    final finishedSingle =
+        awaitsSingleLogToday(definition, _today()) && _loggedToday(run) >= 1;
+    return FilledButton.icon(
+      key: ValueKey('check-in-${run.id}'),
+      onPressed: finishedSingle ? null : () => _openLog(definition, run),
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(0, 48),
+        disabledBackgroundColor: palette.accentSoft,
+        disabledForegroundColor: palette.accentInk,
+      ),
+      icon: Icon(
+        finishedSingle ? Icons.check_circle_rounded : Icons.add_task_rounded,
+      ),
+      label: Text(finishedSingle ? 'Done for today' : 'Check in'),
+    );
+  }
+
+  Widget _finishedTab() {
+    final open = _openFinishedRun();
+    if (open == null) return _finishedList();
+    return _finishedDetail(_definitionFor(open)!, open);
+  }
+
+  Widget _finishedList() {
+    final eligible = <Run>[];
+    for (final run in _runs) {
+      if (run.status != RunStatus.ended) continue;
+      final definition = _definitionFor(run);
+      if (definition == null || definition.deletedAt != null) continue;
+      eligible.add(run);
+    }
+    final indexed = eligible.indexed.toList()
+      ..sort((a, b) {
+        final endedAt = b.$2.endedAt!.compareTo(a.$2.endedAt!);
+        return endedAt != 0 ? endedAt : a.$1.compareTo(b.$1);
+      });
+    final runs = [for (final (_, run) in indexed) run];
+    if (runs.isEmpty) {
+      return const EmptyState(
+        icon: Icons.history_rounded,
+        title: 'Nothing finished yet',
+        message: 'Completed and stopped runs will be kept here.',
+      );
+    }
+    return ListView.separated(
+      padding: _listPadding(),
+      itemCount: runs.length,
+      separatorBuilder: (context, index) => const SizedBox(height: 12),
+      itemBuilder: (context, index) {
+        final run = runs[index];
+        return _finishedCard(_definitionFor(run)!, run);
+      },
+    );
+  }
+
+  Widget _finishedCard(Definition definition, Run run) {
+    final text = Theme.of(context).textTheme;
+    final palette = StreakPalette.of(context);
+    return GlassCard(
+      tint: _outcomeTint(run),
+      padding: const EdgeInsets.fromLTRB(16, 14, 6, 14),
+      child: Row(
+        children: [
+          OutcomeMark(outcome: run.outcome),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _nameRow(
+                  definition.name,
+                  _finishedCopies(run),
+                  text.titleMedium,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  _formatRange(run.startDate, run.endedOn!),
+                  style: text.bodySmall?.copyWith(color: palette.muted),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          _finishedOutcome(run),
+          ?_progressIconButton(run),
+          IconButton(
+            key: ValueKey('finished-details-${run.id}'),
+            tooltip: 'Details',
+            onPressed: () => setState(() => _openFinishedRunId = run.id),
+            icon: const Icon(Icons.chevron_right_rounded, size: 28),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _finishedDetail(Definition definition, Run run) {
+    final goal = run.plannedEndDate ?? definition.endDate;
+    final endedOn = run.endedOn;
+    final checkIns = checkInsForRun(run.id, _checkIns);
+    return _detailView(
+      closeKey: const Key('closeFinishedDetail'),
+      onClose: () => setState(() => _openFinishedRunId = null),
+      definition: definition,
+      run: run,
+      copies: _finishedCopies(run),
+      days: endedOn == null ? 0 : inclusiveDayCount(run.startDate, endedOn),
+      goal: goal,
+      checkIns: checkIns,
+      tint: _outcomeTint(run),
+      status: _finishedOutcome(run),
+      facts: [
+        ('Type', _kindWord(runKind(run, definition))),
+        ('Started', formatDate(run.startDate)),
+        if (goal != null) ('Goal', formatDate(goal)),
+        if (endedOn != null) ('Ended', formatDate(endedOn)),
+      ],
+    );
+  }
+
+  int _finishedCopies(Run run) {
+    if (run.outcome == RunOutcome.succeeded && run.extensionCount >= 1) {
+      return run.extensionCount;
+    }
+    return 0;
+  }
+
+  GlassTint _outcomeTint(Run run) => switch (run.outcome) {
+    RunOutcome.succeeded => GlassTint.success,
+    RunOutcome.failed => GlassTint.failure,
+    _ => GlassTint.neutral,
+  };
+
+  Widget _finishedOutcome(Run run) {
+    final outcome = run.outcome;
+    if (outcome == RunOutcome.succeeded) {
+      return const StatusPill(label: 'Completed', tone: GlassTint.success);
+    }
+    if (outcome == RunOutcome.failed) {
+      return const StatusPill(label: 'Missed', tone: GlassTint.failure);
+    }
+    final endedOn = run.endedOn;
+    if (outcome != RunOutcome.endedOpen || endedOn == null) {
+      return const SizedBox.shrink();
+    }
+    return StatusPill(
+      label: dayLengthPhrase(inclusiveDayCount(run.startDate, endedOn)),
+    );
+  }
+
+  /// A tile on the run detail that opens the first and latest photos.
+  Widget? _progressTile(List<CheckIn> checkIns) {
+    final pair = firstAndLastCheckInPhotos(checkIns);
+    if (pair == null) return null;
+    final text = Theme.of(context).textTheme;
+    final palette = StreakPalette.of(context);
+    final apart = daysApart(pair.earliest, pair.latest);
+    return GlassCard(
+      key: const Key('firstAndLastPhotos'),
+      tint: GlassTint.success,
+      padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+      onTap: () => _showProgress(pair),
+      child: Row(
+        children: [
+          ProgressThumbs(
+            earliest: pair.earliest,
+            latest: pair.latest,
+            photoDirectory: widget.photoDirectory,
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Reveal progress so far', style: text.titleSmall),
+                const SizedBox(height: 2),
+                Text(
+                  apart == 0
+                      ? 'First and latest photo'
+                      : 'First and latest photo, ${dayLengthPhrase(apart)} apart',
+                  style: text.bodySmall?.copyWith(color: palette.muted),
+                ),
+              ],
+            ),
+          ),
+          Icon(Icons.auto_awesome_rounded, color: palette.accentInk),
+        ],
+      ),
+    );
+  }
+
+  /// A compact button for a list card, shown only with two photo check-ins.
+  Widget? _progressIconButton(Run run) {
+    final pair = firstAndLastCheckInPhotos(checkInsForRun(run.id, _checkIns));
+    if (pair == null) return null;
+    final palette = StreakPalette.of(context);
+    return IconButton(
+      key: ValueKey('progress-${run.id}'),
+      tooltip: 'Progress so far',
+      onPressed: () => _showProgress(pair),
+      icon: Icon(
+        Icons.auto_awesome_rounded,
+        size: 22,
+        color: palette.accentInk,
+      ),
+    );
+  }
+
+  Future<void> _showProgress(({CheckIn earliest, CheckIn latest}) pair) {
+    return showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Close',
+      barrierColor: Theme.of(context).dialogTheme.barrierColor!,
+      transitionDuration: const Duration(milliseconds: 750),
+      pageBuilder: (context, animation, secondaryAnimation) {
+        return ProgressReveal(
+          animation: animation,
+          earliest: pair.earliest,
+          latest: pair.latest,
+          photoDirectory: widget.photoDirectory,
+        );
+      },
+      transitionBuilder: (context, animation, secondaryAnimation, child) =>
+          child,
+    );
+  }
+
+  Widget _checkInRecord(CheckIn checkIn, String? valueName) {
+    final text = Theme.of(context).textTheme;
+    final palette = StreakPalette.of(context);
+    final picture = storedCheckInPhoto(
+      checkIn,
+      widget.photoDirectory,
+      width: 160,
+      height: 160,
+      fit: BoxFit.cover,
+      semanticLabel: 'Check-in photo, ${formatDate(checkIn.calendarDay)}',
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.check_circle_rounded, size: 20, color: palette.accent),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  formatLongDay(checkIn.calendarDay),
+                  style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                _checkInValue(checkIn, valueName),
+                style: text.bodyMedium?.copyWith(
+                  color: palette.muted,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          if (picture != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 32, top: 12),
+              child: ClipRRect(
+                borderRadius: const BorderRadius.all(Radius.circular(16)),
+                child: picture,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+bool _sameRuns(List<Run> left, List<Run> right) {
+  if (left.length != right.length) return false;
+  for (var i = 0; i < left.length; i++) {
+    if (left[i] != right[i]) return false;
+  }
+  return true;
+}
+
+Definition? _definitionIn(List<Definition> definitions, Run run) {
+  for (final definition in definitions) {
+    if (definition.id == run.definitionId) return definition;
+  }
+  return null;
+}
+
+/// How many check-ins [definition] asks for on [day], or null when the
+/// schedule only counts per week.
+int? _requiredOn(Definition definition, DateTime day) {
+  switch (definition.schedule) {
+    case DailySchedule(:final dailyCount):
+      return dailyCount;
+    case WeeklySpecificDaysSchedule(:final days):
+      final weekday = Weekday.values[day.weekday - 1];
+      for (final entry in days) {
+        if (entry.weekday == weekday) return entry.requiredCount;
+      }
+      return 0;
+    case WeeklyAnyDaysSchedule():
+      return null;
+  }
+}
+
+String _kindWord(RunKind kind) {
+  return switch (kind) {
+    RunKind.open => 'Open-ended',
+    RunKind.finite => 'Fixed goal',
+    RunKind.extendable => 'Past the goal',
+  };
+}
+
+String _checkInValue(CheckIn checkIn, String? valueName) {
+  final value = checkIn.value;
+  if (value == null) return 'Done';
+  if (valueName == null) return '$value';
+  return '$value $valueName';
+}
+
+int _badgeCount(String definitionId, List<Run> runs) {
+  var greatest = 0;
+  for (final run in runs) {
+    if (run.definitionId != definitionId) continue;
+    if (run.extensionCount > greatest) greatest = run.extensionCount;
+  }
+  return greatest;
+}
+
+Widget _nameRow(String name, int copies, [TextStyle? style]) {
+  return Row(
+    children: [
+      Flexible(
+        child: Text(
+          name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: style,
+        ),
+      ),
+      if (copies >= 1)
+        Padding(
+          padding: const EdgeInsets.only(left: 8),
+          child: Tooltip(
+            message: copies == 1
+                ? 'Goal completed 1 extra time'
+                : 'Goal completed $copies extra times',
+            triggerMode: TooltipTriggerMode.tap,
+            child: StatusPill(
+              label: '+$copies',
+              tone: GlassTint.success,
+              dense: true,
+            ),
+          ),
+        ),
+    ],
+  );
+}
+
+/// "Mar 2 – Mar 4, 2026", with both years only when they differ.
+String _formatRange(DateTime start, DateTime end) {
+  if (sameCalendarDay(start, end)) return formatDate(end);
+  final from = start.year == end.year ? shortDay(start) : formatDate(start);
+  return '$from – ${formatDate(end)}';
+}
+
+/// "Thursday, December 10".
+String _longDate(DateTime date) =>
+    '${weekdayName(Weekday.values[date.weekday - 1])}, '
+    '${_longMonths[date.month - 1]} ${date.day}';
+
+String _greeting(DateTime now) {
+  final hour = now.hour;
+  if (hour >= 5 && hour < 12) return 'Good morning';
+  if (hour >= 12 && hour < 17) return 'Good afternoon';
+  if (hour >= 17 && hour < 22) return 'Good evening';
+  return 'Good night';
+}
+
+const _longMonths = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
