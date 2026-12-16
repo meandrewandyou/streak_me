@@ -112,10 +112,12 @@ void main() {
     _expect(
       progress,
       completed: 1,
-      goal: 3,
       fraction: 1 / 3,
-      semantics: '1 of 3 check-ins',
+      semantics: '1 successful week',
     );
+    expect(progress.periodLogged, 1);
+    expect(progress.periodRequired, 3);
+    expect(progress.resumeOn, isNull);
   });
 
   test('once a week still counts successful weeks', () {
@@ -135,7 +137,7 @@ void main() {
     expect(progress.periodMet, isFalse);
   });
 
-  test('a specific day shows today\'s check-ins', () {
+  test('a specific day moves the week after the day is logged', () {
     final schedule = WeeklySpecificDaysSchedule([
       const WeekdayCount(weekday: Weekday.monday, requiredCount: 2),
       const WeekdayCount(weekday: Weekday.wednesday, requiredCount: 2),
@@ -149,11 +151,36 @@ void main() {
 
     _expect(
       progress,
-      completed: 1,
-      goal: 2,
+      completed: 0,
       fraction: 0.5,
-      semantics: '1 of 2 check-ins',
+      semantics: '0 successful weeks',
     );
+    expect(progress.periodLogged, 1);
+    expect(progress.periodRequired, 2);
+    expect(progress.resumeOn, isNull);
+  });
+
+  test('a finished specific day waits for the next required day', () {
+    final schedule = WeeklySpecificDaysSchedule([
+      const WeekdayCount(weekday: Weekday.monday, requiredCount: 2),
+      const WeekdayCount(weekday: Weekday.wednesday, requiredCount: 1),
+      const WeekdayCount(weekday: Weekday.friday, requiredCount: 1),
+    ]);
+    final progress = _progress(
+      schedule: schedule,
+      start: monday,
+      today: monday,
+      logs: [monday, monday],
+    );
+
+    _expect(
+      progress,
+      completed: 0,
+      fraction: 1 / 3,
+      semantics: '0 successful weeks',
+    );
+    expect(progress.resumeOn, Weekday.wednesday);
+    expect(progress.periodMet, isTrue);
   });
 
   test('a finished specific day fills today\'s quota', () {
@@ -170,31 +197,89 @@ void main() {
 
     _expect(
       progress,
-      completed: 2,
-      goal: 2,
+      completed: 1,
       fraction: 1,
-      semantics: '2 of 2 check-ins',
+      semantics: '1 successful week',
     );
-    expect(progress.unit, ProgressUnit.day);
+    expect(progress.resumeOn, Weekday.monday);
     expect(progress.periodMet, isTrue);
   });
 
-  test('a finite daily run with several check-ins tracks today', () {
-    final progress = _progress(
-      schedule: const DailySchedule(2),
+  test('a closed specific week names the first required day next week', () {
+    final onlyWednesday = _progress(
+      schedule: WeeklySpecificDaysSchedule([
+        const WeekdayCount(weekday: Weekday.wednesday, requiredCount: 3),
+      ]),
+      start: monday,
+      today: wednesday,
+      logs: [wednesday, wednesday, wednesday],
+    );
+    expect(onlyWednesday.resumeOn, Weekday.wednesday);
+
+    final sundayFirst = _progress(
+      schedule: WeeklySpecificDaysSchedule([
+        const WeekdayCount(weekday: Weekday.sunday, requiredCount: 1),
+        const WeekdayCount(weekday: Weekday.wednesday, requiredCount: 1),
+      ]),
+      start: sunday,
+      today: wednesday,
+      logs: [sunday, wednesday],
+      weekStartsOn: Weekday.sunday,
+    );
+    expect(sundayFirst.resumeOn, Weekday.sunday);
+  });
+
+  test('a daily sprint counts every check-in through the end', () {
+    final once = _progress(
+      schedule: const DailySchedule(1),
       start: monday,
       end: friday,
       today: wednesday,
-      logs: [monday, monday, tuesday],
+      logs: [monday, tuesday, wednesday],
     );
-
     _expect(
-      progress,
-      completed: 0,
-      goal: 2,
-      fraction: 0,
-      semantics: '0 of 2 check-ins',
+      once,
+      completed: 3,
+      goal: 5,
+      fraction: 3 / 5,
+      semantics: '3 of 5 days',
     );
+    expect(once.periodMet, isTrue);
+
+    final fresh = _progress(
+      schedule: const DailySchedule(3),
+      start: monday,
+      end: wednesday,
+      today: monday,
+      logs: const [],
+    );
+    _expect(
+      fresh,
+      completed: 0,
+      goal: 3,
+      fraction: 0,
+      semantics: '0 of 3 days',
+    );
+    expect(fresh.periodLogged, 0);
+    expect(fresh.periodRequired, 3);
+
+    final several = _progress(
+      schedule: const DailySchedule(3),
+      start: monday,
+      end: wednesday,
+      today: wednesday,
+      logs: [monday, monday, monday, tuesday, wednesday],
+    );
+    _expect(
+      several,
+      completed: 1,
+      goal: 3,
+      fraction: 5 / 9,
+      semantics: '1 of 3 days',
+    );
+    expect(several.periodLogged, 1);
+    expect(several.periodRequired, 3);
+    expect(several.periodMet, isFalse);
   });
 
   test('a one-day goal reads as a single day', () {
@@ -232,9 +317,12 @@ void main() {
       progress,
       completed: 1,
       goal: 2,
-      fraction: 0.5,
-      semantics: '1 of 2 check-ins',
+      fraction: 5 / 6,
+      semantics: '1 of 2 weeks',
     );
+    expect(progress.periodLogged, 2);
+    expect(progress.periodRequired, 3);
+    expect(progress.resumeOn, isNull);
   });
 
   test('extra check-ins do not push a week past its requirement', () {
@@ -248,11 +336,25 @@ void main() {
 
     _expect(
       progress,
-      completed: 3,
-      goal: 3,
+      completed: 1,
+      goal: 1,
       fraction: 1,
-      semantics: '3 of 3 check-ins',
+      semantics: '1 of 1 week',
     );
+    expect(progress.periodMet, isTrue);
+    expect(progress.resumeOn, Weekday.monday);
+  });
+
+  test('a finished any-day week names the configured week start', () {
+    final progress = _progress(
+      schedule: const WeeklyAnyDaysSchedule(2),
+      start: monday,
+      today: wednesday,
+      logs: [monday, tuesday],
+      weekStartsOn: Weekday.sunday,
+    );
+
+    expect(progress.resumeOn, Weekday.sunday);
     expect(progress.periodMet, isTrue);
   });
 

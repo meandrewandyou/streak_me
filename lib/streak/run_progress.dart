@@ -7,13 +7,16 @@ enum ProgressUnit { day, week }
 
 /// What the active-list ring shows for one run.
 ///
-/// [completed] and [goal] are the digits in the ring. When [checkInCount] is
-/// set, they are this period's check-ins, such as 1 of 3. Otherwise they are
-/// satisfied days or weeks, and [goal] is set for a run that has an end date.
+/// [completed] and [goal] are the digits in the ring. A sprint keeps those
+/// digits on days or weeks, and [fraction] moves for every required check-in
+/// from the start through the end. An open weekly run fills [fraction] as
+/// this week's days or check-ins are logged, and the digits change when the
+/// week is finished. An open daily run with several check-ins shows today's
+/// count instead.
 ///
-/// [fraction] is this day or this week's check-ins, from 0 to 1. [periodMet]
-/// is set once that quota is filled. [unit] says whether the quota is a day
-/// or a week.
+/// [periodLogged] and [periodRequired] are the check-in button's count.
+/// [periodMet] is set when that count is full or today cannot take another
+/// log. [resumeOn] names the weekday in "See you on …".
 final class RunProgress {
   RunProgress({
     required this.completed,
@@ -21,7 +24,10 @@ final class RunProgress {
     required double fraction,
     required this.unit,
     required this.checkInCount,
+    required this.periodLogged,
+    required this.periodRequired,
     required this.periodMet,
+    this.resumeOn,
   }) : fraction = fraction.clamp(0.0, 1.0).toDouble();
 
   final int completed;
@@ -32,11 +38,28 @@ final class RunProgress {
   final double fraction;
   final ProgressUnit unit;
 
-  /// The digits are check-ins of the current day or week, not periods.
+  /// The digits are check-ins, not satisfied days or weeks.
   final bool checkInCount;
+
+  /// Check-ins already logged toward [periodRequired].
+  final int periodLogged;
+
+  /// Check-ins the current day or week asks for.
+  final int periodRequired;
 
   /// Today's quota, or this week's, is already filled.
   final bool periodMet;
+
+  /// The next day a weekly check-in can be logged. Absent while today can
+  /// still take one, and for a finished daily quota.
+  final Weekday? resumeOn;
+
+  /// The outline button that fills as [periodLogged] grows.
+  bool get fillsButton {
+    if (resumeOn != null || periodMet || periodRequired <= 1) return false;
+    if (unit == ProgressUnit.week) return true;
+    return goal != null && !checkInCount;
+  }
 
   String get semantics {
     final goal = this.goal;
@@ -105,6 +128,8 @@ RunProgress _shown({
     fraction: required <= 0 ? 0 : _share(logged, required),
     unit: unit,
     checkInCount: checkInCount,
+    periodLogged: _capped(logged, required),
+    periodRequired: required,
     periodMet: met,
   );
 }
@@ -131,6 +156,20 @@ RunProgress _daily({
   final logged = pastEnd && goalDays != null && completed >= goalDays
       ? dailyCount
       : (before ? 0 : (counts[today] ?? 0));
+  if (end != null && goalDays != null) {
+    final total = goalDays * dailyCount;
+    final earned = _earned(window.start, end, today, dailyCount, counts);
+    return RunProgress(
+      completed: completed,
+      goal: goalDays,
+      fraction: _share(earned, total),
+      unit: ProgressUnit.day,
+      checkInCount: false,
+      periodLogged: _capped(logged, dailyCount),
+      periodRequired: dailyCount,
+      periodMet: dailyCount > 0 && logged >= dailyCount,
+    );
+  }
   return _shown(
     logged: logged,
     required: dailyCount,
@@ -168,13 +207,30 @@ RunProgress _weeklyAny({
         );
   final pastEnd = end != null && today.isAfter(end);
   final filled = pastEnd && goalWeeks != null && completed >= goalWeeks;
-  return _shown(
-    logged: filled ? weeklyCount : logged,
-    required: weeklyCount,
-    unit: ProgressUnit.week,
+  final weekLogged = _capped(filled ? weeklyCount : logged, weeklyCount);
+  final weekMet = weeklyCount > 0 && weekLogged >= weeklyCount;
+  final sprint = end != null && goalWeeks != null;
+  final earned = sprint
+      ? _earnedAny(
+          start: window.start,
+          end: end,
+          today: today,
+          weeklyCount: weeklyCount,
+          counts: counts,
+          weekStartsOn: weekStartsOn,
+        )
+      : weekLogged;
+  final total = sprint ? goalWeeks * weeklyCount : weeklyCount;
+  return RunProgress(
     completed: completed,
-    goal: goalWeeks,
-    checkInCount: weeklyCount > 1,
+    goal: sprint ? goalWeeks : null,
+    fraction: _share(earned, total),
+    unit: ProgressUnit.week,
+    checkInCount: false,
+    periodLogged: weekLogged,
+    periodRequired: weeklyCount,
+    periodMet: weekMet,
+    resumeOn: weekMet ? weekStartsOn : null,
   );
 }
 
@@ -187,22 +243,16 @@ RunProgress _weeklySpecific({
 }) {
   final end = window.end;
   final before = today.isBefore(window.start);
+  final pastEnd = end != null && today.isAfter(end);
   final requiredToday = _requiredOn(schedule, today);
   final loggedToday = before || requiredToday == null
       ? 0
       : (counts[today] ?? 0);
-  final inside = end == null || !today.isAfter(end);
-  if (requiredToday != null && requiredToday > 1 && inside) {
-    return _shown(
-      logged: loggedToday,
-      required: requiredToday,
-      unit: ProgressUnit.day,
-      completed: 0,
-      goal: null,
-      checkInCount: true,
-    );
-  }
-
+  final canLog =
+      !before &&
+      !pastEnd &&
+      requiredToday != null &&
+      loggedToday < requiredToday;
   final completed = before
       ? 0
       : _specificSuccesses(
@@ -216,14 +266,198 @@ RunProgress _weeklySpecific({
   final goal = end == null
       ? null
       : _specificWeeks(window.start, end, schedule, weekStartsOn).length;
-  return _shown(
-    logged: loggedToday,
-    required: requiredToday ?? 0,
-    unit: ProgressUnit.week,
+  final sprint = end != null && goal != null;
+  final week = _thisWeek(window, today, weekStartsOn);
+  final weekMet = week != null && _weekMet(week, today, schedule, counts);
+  final weekRequired = week == null ? 0 : _checksAsked(week, schedule);
+  final weekLogged = week == null
+      ? 0
+      : _checksEarned(week, today, schedule, counts);
+  final fraction = sprint
+      ? _share(
+          _sprintEarned(
+            window.start,
+            end,
+            today,
+            schedule,
+            counts,
+            weekStartsOn,
+          ),
+          _sprintAsked(window.start, end, schedule, weekStartsOn),
+        )
+      : _share(
+          _daysMet(week, today, schedule, counts),
+          _daysAsked(week, schedule),
+        );
+  final openToday = !sprint && canLog;
+  return RunProgress(
     completed: completed,
-    goal: goal,
+    goal: sprint ? goal : null,
+    fraction: fraction,
+    unit: ProgressUnit.week,
     checkInCount: false,
+    periodLogged: openToday ? _capped(loggedToday, requiredToday!) : weekLogged,
+    periodRequired: openToday ? requiredToday! : weekRequired,
+    periodMet: !canLog && !before,
+    resumeOn: canLog || before
+        ? null
+        : _resumeDay(
+            schedule: schedule,
+            today: today,
+            week: week,
+            counts: counts,
+            weekStartsOn: weekStartsOn,
+            weekMet: weekMet,
+          ),
   );
+}
+
+int _earnedAny({
+  required DateTime start,
+  required DateTime end,
+  required DateTime today,
+  required int weeklyCount,
+  required Map<DateTime, int> counts,
+  required Weekday weekStartsOn,
+}) {
+  if (today.isBefore(start)) return 0;
+  var total = 0;
+  for (final week in _weeks(start, end, weekStartsOn)) {
+    total += _capped(
+      _loggedThrough(week.start, week.end, today, counts),
+      weeklyCount,
+    );
+  }
+  return total;
+}
+
+int _sprintAsked(
+  DateTime start,
+  DateTime end,
+  WeeklySpecificDaysSchedule schedule,
+  Weekday weekStartsOn,
+) {
+  var total = 0;
+  for (final week in _weeks(start, end, weekStartsOn)) {
+    total += _checksAsked(week, schedule);
+  }
+  return total;
+}
+
+int _sprintEarned(
+  DateTime start,
+  DateTime end,
+  DateTime today,
+  WeeklySpecificDaysSchedule schedule,
+  Map<DateTime, int> counts,
+  Weekday weekStartsOn,
+) {
+  if (today.isBefore(start)) return 0;
+  var total = 0;
+  for (final week in _weeks(start, end, weekStartsOn)) {
+    total += _checksEarned(week, today, schedule, counts);
+  }
+  return total;
+}
+
+int _checksAsked(_Span week, WeeklySpecificDaysSchedule schedule) {
+  var total = 0;
+  _eachDay(week.start, week.end, (day) {
+    final required = _requiredOn(schedule, day);
+    if (required != null) total += required;
+  });
+  return total;
+}
+
+int _checksEarned(
+  _Span week,
+  DateTime today,
+  WeeklySpecificDaysSchedule schedule,
+  Map<DateTime, int> counts,
+) {
+  var total = 0;
+  _eachDay(week.start, week.end, (day) {
+    if (day.isAfter(today)) return;
+    final required = _requiredOn(schedule, day);
+    if (required == null) return;
+    total += _capped(counts[day] ?? 0, required);
+  });
+  return total;
+}
+
+int _daysAsked(_Span? week, WeeklySpecificDaysSchedule schedule) {
+  if (week == null) return 0;
+  var total = 0;
+  _eachDay(week.start, week.end, (day) {
+    if (_requiredOn(schedule, day) != null) total += 1;
+  });
+  return total;
+}
+
+int _daysMet(
+  _Span? week,
+  DateTime today,
+  WeeklySpecificDaysSchedule schedule,
+  Map<DateTime, int> counts,
+) {
+  if (week == null) return 0;
+  var total = 0;
+  _eachDay(week.start, week.end, (day) {
+    if (day.isAfter(today)) return;
+    final required = _requiredOn(schedule, day);
+    if (required != null && (counts[day] ?? 0) >= required) total += 1;
+  });
+  return total;
+}
+
+_Span? _thisWeek(_Window window, DateTime today, Weekday weekStartsOn) {
+  if (today.isBefore(window.start)) return null;
+  final windowEnd = window.end;
+  if (windowEnd != null && today.isAfter(windowEnd)) return null;
+  final weekStart = _weekStart(today, weekStartsOn);
+  final start = _later(weekStart, window.start);
+  var end = _addDays(weekStart, 6);
+  if (windowEnd != null) end = _earlier(end, windowEnd);
+  if (end.isBefore(start)) return null;
+  return _Span(start, end);
+}
+
+Weekday _resumeDay({
+  required WeeklySpecificDaysSchedule schedule,
+  required DateTime today,
+  required _Span? week,
+  required Map<DateTime, int> counts,
+  required Weekday weekStartsOn,
+  required bool weekMet,
+}) {
+  if (weekMet || week == null || today.isAfter(week.end)) {
+    return _firstRequired(schedule, weekStartsOn);
+  }
+  final from = today.isBefore(week.start) ? week.start : _addDays(today, 1);
+  if (from.isAfter(week.end)) return _firstRequired(schedule, weekStartsOn);
+  Weekday? next;
+  _eachDay(from, week.end, (day) {
+    if (next != null) return;
+    final required = _requiredOn(schedule, day);
+    if (required == null || (counts[day] ?? 0) >= required) return;
+    next = Weekday.values[day.weekday - 1];
+  });
+  return next ?? _firstRequired(schedule, weekStartsOn);
+}
+
+/// The earliest required weekday of a week that starts on [weekStartsOn].
+Weekday _firstRequired(
+  WeeklySpecificDaysSchedule schedule,
+  Weekday weekStartsOn,
+) {
+  final start = weekStartsOn.index;
+  for (var offset = 0; offset < Weekday.values.length; offset++) {
+    final day = Weekday.values[(start + offset) % Weekday.values.length];
+    for (final entry in schedule.days) {
+      if (entry.weekday == day) return day;
+    }
+  }
+  return weekStartsOn;
 }
 
 int _anySuccesses({
@@ -391,6 +625,23 @@ void _eachDay(DateTime start, DateTime end, void Function(DateTime day) visit) {
 }
 
 int _capped(int logged, int required) => logged > required ? required : logged;
+
+/// Check-ins from [start] through [end], stopping at [today], capped per day.
+int _earned(
+  DateTime start,
+  DateTime end,
+  DateTime today,
+  int cap,
+  Map<DateTime, int> counts,
+) {
+  if (today.isBefore(start) || end.isBefore(start)) return 0;
+  final last = today.isBefore(end) ? today : end;
+  var total = 0;
+  _eachDay(start, last, (day) {
+    total += _capped(counts[day] ?? 0, cap);
+  });
+  return total;
+}
 
 double _share(int earned, int needed) {
   if (needed <= 0) return 0;

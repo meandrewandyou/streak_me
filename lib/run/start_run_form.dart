@@ -27,16 +27,22 @@ class StartRunForm extends StatefulWidget {
 
 class _StartRunFormState extends State<StartRunForm> {
   final _startDate = TextEditingController();
+  final _endDate = TextEditingController();
   final _notificationTime = TextEditingController();
   DateTime? _pickedStartDate;
+  DateTime? _pickedEndDate;
   TimeOfDay? _pickedTime;
   String? _dateError;
+  String? _endDateError;
   String? _saveError;
   var _saving = false;
+
+  bool get _asksForEnd => widget.definition.endDate != null;
 
   @override
   void dispose() {
     _startDate.dispose();
+    _endDate.dispose();
     _notificationTime.dispose();
     super.dispose();
   }
@@ -60,6 +66,29 @@ class _StartRunFormState extends State<StartRunForm> {
       _pickedStartDate = picked;
       _startDate.text = formatDate(picked);
       _dateError = null;
+      _endDateError = null;
+    });
+  }
+
+  Future<void> _pickEndDate() async {
+    if (_saving) return;
+    final firstDate = DateTime(2000);
+    final lastDate = DateTime(2100, 12, 31);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: clampDate(
+        _pickedEndDate ?? _pickedStartDate ?? DateTime.now(),
+        firstDate,
+        lastDate,
+      ),
+      firstDate: firstDate,
+      lastDate: lastDate,
+    );
+    if (!mounted || picked == null) return;
+    setState(() {
+      _pickedEndDate = picked;
+      _endDate.text = formatDate(picked);
+      _endDateError = null;
     });
   }
 
@@ -79,9 +108,19 @@ class _StartRunFormState extends State<StartRunForm> {
   Future<void> _submit() async {
     if (_saving) return;
     final startDate = _pickedStartDate;
-    if (startDate == null) {
+    final endDate = _pickedEndDate;
+    String? endDateError;
+    if (_asksForEnd) {
+      if (endDate == null) {
+        endDateError = 'Choose an end date.';
+      } else if (startDate != null && isBeforeCalendarDay(endDate, startDate)) {
+        endDateError = "The end date can't be before the start date.";
+      }
+    }
+    if (startDate == null || endDateError != null) {
       setState(() {
-        _dateError = 'Choose a start date.';
+        _dateError = startDate == null ? 'Choose a start date.' : null;
+        _endDateError = endDateError;
         _saveError = null;
       });
       return;
@@ -90,11 +129,25 @@ class _StartRunFormState extends State<StartRunForm> {
     final result = Run.start(
       definitionId: widget.definition.id,
       startDate: startDate,
+      plannedEndDate: _asksForEnd ? endDate : null,
       notificationHour: _pickedTime?.hour,
       notificationMinute: _pickedTime?.minute,
       existing: widget.existing,
     );
-    if (result is! RunStarted) return;
+    if (result is! RunStarted) {
+      final beforeStart =
+          result is RunStartRejected &&
+          result.errors.any(
+            (error) => error.code == RunStartCode.endBeforeStart,
+          );
+      if (beforeStart && mounted) {
+        setState(() {
+          _endDateError = "The end date can't be before the start date.";
+          _saveError = null;
+        });
+      }
+      return;
+    }
 
     setState(() => _saving = true);
     try {
@@ -173,6 +226,30 @@ class _StartRunFormState extends State<StartRunForm> {
                     ),
                   ),
                 ),
+                if (_asksForEnd) ...[
+                  const SizedBox(height: 14),
+                  TextField(
+                    key: const Key('runEndDate'),
+                    controller: _endDate,
+                    readOnly: true,
+                    showCursor: false,
+                    enableInteractiveSelection: false,
+                    onTap: _pickEndDate,
+                    decoration: InputDecoration(
+                      labelText: 'End date',
+                      hintText: 'Pick a day',
+                      helperText:
+                          'A sprint asks for an end each time you start.',
+                      prefixIcon: const Icon(Icons.flag_outlined),
+                      errorText: _endDateError,
+                      suffixIcon: IconButton(
+                        tooltip: 'Choose end date',
+                        onPressed: _pickEndDate,
+                        icon: const Icon(Icons.calendar_month_rounded),
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 14),
                 TextField(
                   key: const Key('notificationTime'),

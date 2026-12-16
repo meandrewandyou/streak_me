@@ -59,6 +59,12 @@ String _frequency(int count) => switch (count) {
 String capitalized(String text) =>
     text.isEmpty ? text : text[0].toUpperCase() + text.substring(1);
 
+/// A streak that asks for a start and an end each time it starts.
+const sprint = 'Sprint';
+
+/// A streak that keeps going until it is stopped.
+const openStreak = 'Open streak';
+
 bool awaitsSingleLogToday(Definition definition, DateTime today) {
   switch (definition.schedule) {
     case DailySchedule(:final dailyCount):

@@ -3,6 +3,7 @@ import 'package:streak_me/streak/definition.dart';
 import 'package:streak_me/streak/run.dart';
 import 'package:streak_me/theme.dart';
 import 'package:streak_me/ui/calendar_text.dart';
+import 'package:streak_me/ui/streak_copy.dart';
 import 'package:streak_me/widgets/count_editor.dart';
 import 'package:streak_me/widgets/error_text.dart';
 import 'package:streak_me/widgets/field_label.dart';
@@ -241,6 +242,7 @@ class _StreakFormState extends State<StreakForm> {
     final started = Run.start(
       definitionId: result.definition.id,
       startDate: _pickedStartDate,
+      plannedEndDate: _pickedEndDate,
       existing: widget.existingRuns,
     );
     if (started is! RunStarted) return;
@@ -536,8 +538,10 @@ class _StreakFormState extends State<StreakForm> {
               onTap: _pickEndDate,
               decoration: InputDecoration(
                 labelText: 'End date (optional)',
-                hintText: 'No end date',
-                helperText: 'Leave it empty to keep the streak open-ended.',
+                hintText: openStreak,
+                helperText:
+                    'Leave it empty for an open streak. Otherwise each '
+                    'start is a sprint.',
                 prefixIcon: const Icon(Icons.flag_outlined),
                 errorText: _endDateError,
                 suffixIcon: IconButton(

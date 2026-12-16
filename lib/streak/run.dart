@@ -80,7 +80,10 @@ final class Run {
   /// Local time of day, when the person asked for a reminder.
   final NotificationTime? notificationTime;
 
-  /// Copied from the definition end date. Absent for an open run.
+  /// End date chosen for this run. Absent for an open streak.
+  ///
+  /// Resolution copies a definition end date here when a run was started
+  /// without one.
   final DateTime? plannedEndDate;
 
   final RunStatus status;
@@ -99,13 +102,16 @@ final class Run {
   /// [now] defaults to `DateTime.now().toUtc()`. [newId] defaults to 32
   /// lowercase hex characters from [Random.secure]. On success, [createdAt]
   /// and [updatedAt] are the same UTC instant. [startDate] keeps its calendar
-  /// day and is not required to be today or later. A missing notification time
-  /// is omitted. An hour and minute are stored only when both are present and
-  /// inside the local time-of-day range. An ended run of the same definition
-  /// does not block a new start.
+  /// day and is not required to be today or later. [plannedEndDate] keeps its
+  /// calendar day. It is omitted when absent, and rejected when it falls
+  /// before [startDate]. A missing notification time is omitted. An hour and
+  /// minute are stored only when both are present and inside the local
+  /// time-of-day range. An ended run of the same definition does not block a
+  /// new start.
   static RunStartResult start({
     required String definitionId,
     required DateTime startDate,
+    DateTime? plannedEndDate,
     int? notificationHour,
     int? notificationMinute,
     required List<Run> existing,
@@ -118,6 +124,12 @@ final class Run {
       errors.add(const RunStartError(RunStartCode.emptyDefinitionId));
     } else if (_hasActiveRun(existing, id)) {
       errors.add(const RunStartError(RunStartCode.alreadyActive));
+    }
+
+    final start = _calendarDate(startDate);
+    final goal = plannedEndDate == null ? null : _calendarDate(plannedEndDate);
+    if (goal != null && goal.isBefore(start)) {
+      errors.add(const RunStartError(RunStartCode.endBeforeStart));
     }
 
     final time = _notificationTime(
@@ -138,7 +150,8 @@ final class Run {
         createdAt: stamped,
         updatedAt: stamped,
         definitionId: id,
-        startDate: _calendarDate(startDate),
+        startDate: start,
+        plannedEndDate: goal,
         notificationTime: time,
         status: RunStatus.active,
       ),
@@ -295,7 +308,12 @@ final class RunStartError {
   final RunStartCode code;
 }
 
-enum RunStartCode { emptyDefinitionId, alreadyActive, invalidNotificationTime }
+enum RunStartCode {
+  emptyDefinitionId,
+  alreadyActive,
+  invalidNotificationTime,
+  endBeforeStart,
+}
 
 bool _hasActiveRun(List<Run> existing, String definitionId) {
   for (final run in existing) {

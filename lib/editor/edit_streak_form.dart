@@ -339,7 +339,7 @@ class _EditStreakFormState extends State<EditStreakForm> {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
               child: FactRows(
                 facts: [
-                  if (endDate != null) ('Ends', formatDate(endDate)),
+                  if (endDate != null) ('End', sprint),
                   if (valueName != null) ('Tracks', valueName),
                 ],
               ),

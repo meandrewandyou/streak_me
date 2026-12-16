@@ -7,6 +7,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:streak_me/dev/sample_streaks.dart';
+import 'package:streak_me/home/fill_check_in_button.dart';
 import 'package:streak_me/streak_app.dart';
 import 'package:streak_me/theme.dart';
 import 'package:streak_me/streak/local_notifications.dart';
@@ -326,7 +327,8 @@ void main() {
     expect(find.text('Save'), findsNothing);
     expect(find.text('Read'), findsOneWidget);
     expect(find.text('Once a day'), findsOneWidget);
-    expect(find.text('Ends ${_shownDate(endDate)}'), findsOneWidget);
+    expect(find.text('Sprint'), findsOneWidget);
+    expect(find.textContaining('Ends '), findsNothing);
     expect(find.text('No streaks yet'), findsNothing);
     expect(stored, hasLength(1));
     expect(stored.single.name, 'Read');
@@ -466,7 +468,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Edit streak'), findsOneWidget);
-    expect(find.text('Dec 31, 2026'), findsOneWidget);
+    expect(find.text('Sprint'), findsOneWidget);
+    expect(find.text('Dec 31, 2026'), findsNothing);
     expect(find.text('pages'), findsOneWidget);
     expect(find.text('End date (optional)'), findsNothing);
     expect(_countButton(tester, 'No backing down!').onPressed, isNull);
@@ -1021,6 +1024,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('notificationTime')), findsOneWidget);
+    expect(find.byKey(const Key('runEndDate')), findsNothing);
     expect(
       find.text(
         "A daily nudge so a check-in doesn't slip by. "
@@ -1092,6 +1096,74 @@ void main() {
 
     expect(definitions.single.endDate, DateTime.utc(2026, 3, 4));
     expect(runs, hasLength(1));
+    expect(runs.single.plannedEndDate, DateTime.utc(2026, 3, 4));
+  });
+
+  testWidgets('starting again asks for a new end date', (tester) async {
+    final definitions = [
+      _made(
+        schedule: const DailySchedule(1),
+        endDate: DateTime.utc(2026, 12, 23),
+      ),
+    ];
+    final runs = [_endedOpenRun(definitions.single.id)];
+
+    await _pumpWithRuns(
+      tester,
+      definitions: definitions,
+      runs: runs,
+      checkIns: [],
+      now: DateTime.utc(2026, 3, 4, 9),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sprint'), findsOneWidget);
+    expect(find.text('Ends Dec 23, 2026'), findsNothing);
+
+    await tester.tap(find.text('Start'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('runEndDate')), findsOneWidget);
+    expect(
+      find.text('A sprint asks for an end each time you start.'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('saveRun')));
+    await tester.pump();
+    expect(find.text('Choose a start date.'), findsOneWidget);
+
+    final today = DateTime.now();
+    final start = DateTime.utc(today.year, today.month, 10);
+    final end = DateTime.utc(today.year, today.month, 20);
+
+    await tester.tap(find.byKey(const Key('startDate')));
+    await tester.pumpAndSettle();
+    await _pickDay(tester, start.day);
+    await tester.tap(find.byKey(const Key('saveRun')));
+    await tester.pump();
+    expect(find.text('Choose an end date.'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('runEndDate')));
+    await tester.pumpAndSettle();
+    await _pickDay(tester, 8);
+    await tester.tap(find.byKey(const Key('saveRun')));
+    await tester.pump();
+    expect(
+      find.text("The end date can't be before the start date."),
+      findsOneWidget,
+    );
+    expect(runs, hasLength(1));
+
+    await tester.tap(find.byKey(const Key('runEndDate')));
+    await tester.pumpAndSettle();
+    await _pickDay(tester, end.day);
+    await tester.tap(find.byKey(const Key('saveRun')));
+    await tester.pumpAndSettle();
+
+    expect(runs, hasLength(2));
+    expect(runs.last.startDate, start);
+    expect(runs.last.plannedEndDate, end);
+    expect(definitions.single.endDate, DateTime.utc(2026, 12, 23));
   });
 
   testWidgets('a failed run write retries without a second streak', (
@@ -1473,7 +1545,7 @@ void main() {
 
     expect(find.text('Open-ended'), findsOneWidget);
     expect(find.text('Mar 4, 2026'), findsOneWidget);
-    expect(find.bySemanticsLabel('No end date'), findsOneWidget);
+    expect(find.bySemanticsLabel('Open streak'), findsOneWidget);
     expect(find.text('No check-ins yet.'), findsOneWidget);
     expect(find.bySemanticsLabel('0 successful days'), findsNothing);
 
@@ -1528,6 +1600,100 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.bySemanticsLabel('2 of 5 days'), findsOneWidget);
+  });
+
+  testWidgets('a daily sprint counts every check-in and fills the button', (
+    tester,
+  ) async {
+    final definitions = [
+      _made(
+        schedule: const DailySchedule(3),
+        endDate: DateTime.utc(2026, 3, 4),
+      ),
+    ];
+
+    await _pumpWithRuns(
+      tester,
+      definitions: definitions,
+      runs: [_startedRun(definitions.single.id, DateTime.utc(2026, 3, 2))],
+      checkIns: _loggedDays('run-1', [DateTime.utc(2026, 3, 2)]),
+      now: DateTime.utc(2026, 3, 2, 9),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Active'));
+    await tester.pumpAndSettle();
+
+    expect(find.bySemanticsLabel('0 of 3 days'), findsOneWidget);
+    expect(find.text('Check in (1/3)'), findsWidgets);
+    expect(find.text('Done for today'), findsNothing);
+    final button = tester.widget<FillCheckInButton>(
+      find.byType(FillCheckInButton),
+    );
+    expect(button.onPressed, isNotNull);
+  });
+
+  testWidgets('a finished sprint day says Done for today with its count', (
+    tester,
+  ) async {
+    final definitions = [
+      _made(
+        schedule: const DailySchedule(3),
+        endDate: DateTime.utc(2026, 3, 4),
+      ),
+    ];
+
+    await _pumpWithRuns(
+      tester,
+      definitions: definitions,
+      runs: [_startedRun(definitions.single.id, DateTime.utc(2026, 3, 2))],
+      checkIns: _loggedDays('run-1', [
+        DateTime.utc(2026, 3, 2),
+        DateTime.utc(2026, 3, 2),
+        DateTime.utc(2026, 3, 2),
+      ]),
+      now: DateTime.utc(2026, 3, 2, 9),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Active'));
+    await tester.pumpAndSettle();
+
+    expect(find.bySemanticsLabel('1 of 3 days'), findsOneWidget);
+    expect(find.text('Done for today (3/3)'), findsOneWidget);
+    final button = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Done for today (3/3)'),
+    );
+    expect(button.onPressed, isNull);
+  });
+
+  testWidgets('a finished specific day waits for the next one', (
+    tester,
+  ) async {
+    final definitions = [
+      _made(
+        schedule: WeeklySpecificDaysSchedule(const [
+          WeekdayCount(weekday: Weekday.monday, requiredCount: 1),
+          WeekdayCount(weekday: Weekday.wednesday, requiredCount: 1),
+          WeekdayCount(weekday: Weekday.friday, requiredCount: 1),
+        ]),
+      ),
+    ];
+
+    await _pumpWithRuns(
+      tester,
+      definitions: definitions,
+      runs: [_startedRun(definitions.single.id, DateTime.utc(2026, 3, 2))],
+      checkIns: _loggedDays('run-1', [DateTime.utc(2026, 3, 2)]),
+      now: DateTime.utc(2026, 3, 2, 9),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Active'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('See you on Wednesday'), findsOneWidget);
+    final button = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'See you on Wednesday'),
+    );
+    expect(button.onPressed, isNull);
   });
 
   testWidgets('the last check-in of a finite streak goes to History', (
@@ -1589,7 +1755,8 @@ void main() {
 
     expect(find.text('4 times a week'), findsOneWidget);
     expect(find.text('Week 2'), findsOneWidget);
-    expect(find.bySemanticsLabel('1 of 4 check-ins'), findsOneWidget);
+    expect(find.bySemanticsLabel('1 successful week'), findsOneWidget);
+    expect(find.text('Check in (1/4)'), findsWidgets);
   });
 
   testWidgets('a filled daily quota says Done for today', (tester) async {
@@ -1618,7 +1785,7 @@ void main() {
     expect(button.onPressed, isNull);
   });
 
-  testWidgets('a filled weekly quota says Done this week', (tester) async {
+  testWidgets('a filled weekly quota waits for the next week', (tester) async {
     final definitions = [_made(schedule: const WeeklyAnyDaysSchedule(2))];
 
     await _pumpWithRuns(
@@ -1635,10 +1802,10 @@ void main() {
     await tester.tap(find.text('Active'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Done this week'), findsOneWidget);
+    expect(find.text('See you on Monday'), findsOneWidget);
     expect(find.text('Week 1'), findsOneWidget);
     final button = tester.widget<FilledButton>(
-      find.widgetWithText(FilledButton, 'Done this week'),
+      find.widgetWithText(FilledButton, 'See you on Monday'),
     );
     expect(button.onPressed, isNull);
   });

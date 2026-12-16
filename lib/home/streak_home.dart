@@ -11,6 +11,7 @@ import 'package:streak_me/editor/edit_streak_form.dart';
 import 'package:streak_me/editor/streak_form.dart';
 import 'package:streak_me/home/card_flight.dart';
 import 'package:streak_me/home/empty_state.dart';
+import 'package:streak_me/home/fill_check_in_button.dart';
 import 'package:streak_me/home/new_streak_button.dart';
 import 'package:streak_me/home/outcome_mark.dart';
 import 'package:streak_me/home/progress_thumbs.dart';
@@ -1011,11 +1012,11 @@ class _StreakHomeState extends State<StreakHome>
                     child: endDate == null
                         ? const StatusPill(
                             icon: Icons.all_inclusive_rounded,
-                            label: 'No end date',
+                            label: openStreak,
                           )
-                        : StatusPill(
+                        : const StatusPill(
                             icon: Icons.flag_rounded,
-                            label: 'Ends ${formatDate(endDate)}',
+                            label: sprint,
                           ),
                   ),
                 ),
@@ -1287,7 +1288,7 @@ class _StreakHomeState extends State<StreakHome>
                     label: 'Goal',
                     value: goalDays == null ? '∞' : '${goalDays}d',
                     semantics: goalDays == null
-                        ? 'No end date'
+                        ? openStreak
                         : '${dayLengthPhrase(goalDays)} goal',
                   ),
                 ],
@@ -1393,7 +1394,6 @@ class _StreakHomeState extends State<StreakHome>
   }
 
   Widget _checkInButton(Definition definition, Run run) {
-    final palette = StreakPalette.of(context);
     final progress = runProgress(
       run: run,
       definition: definition,
@@ -1401,22 +1401,58 @@ class _StreakHomeState extends State<StreakHome>
       today: _today(),
       weekStartsOn: _weekStartsOn(),
     );
-    final finished = progress.periodMet;
-    final doneLabel = progress.unit == ProgressUnit.week
-        ? 'Done this week'
-        : 'Done for today';
+    final waiting = progress.resumeOn;
+    if (waiting != null) {
+      return _solidCheckIn(
+        run,
+        'See you on ${weekdayName(waiting)}',
+        enabled: false,
+      );
+    }
+    if (progress.periodMet) {
+      final counted =
+          progress.unit == ProgressUnit.day &&
+          progress.goal != null &&
+          !progress.checkInCount &&
+          progress.periodRequired > 1;
+      final label = counted
+          ? 'Done for today (${progress.periodRequired}/${progress.periodRequired})'
+          : 'Done for today';
+      return _solidCheckIn(run, label, enabled: false);
+    }
+    if (progress.fillsButton) {
+      return FillCheckInButton(
+        key: ValueKey('check-in-${run.id}'),
+        logged: progress.periodLogged,
+        requiredCount: progress.periodRequired,
+        onPressed: () => _openLog(definition, run),
+      );
+    }
+    return _solidCheckIn(
+      run,
+      'Check in',
+      enabled: true,
+      onPressed: () => _openLog(definition, run),
+    );
+  }
+
+  Widget _solidCheckIn(
+    Run run,
+    String label, {
+    required bool enabled,
+    VoidCallback? onPressed,
+  }) {
+    final palette = StreakPalette.of(context);
     return FilledButton.icon(
       key: ValueKey('check-in-${run.id}'),
-      onPressed: finished ? null : () => _openLog(definition, run),
+      onPressed: enabled ? onPressed : null,
       style: FilledButton.styleFrom(
         minimumSize: const Size(0, 48),
         disabledBackgroundColor: palette.accentSoft,
         disabledForegroundColor: palette.accentInk,
       ),
-      icon: Icon(
-        finished ? Icons.check_circle_rounded : Icons.add_task_rounded,
-      ),
-      label: Text(finished ? doneLabel : 'Check in'),
+      icon: Icon(enabled ? Icons.add_task_rounded : Icons.check_circle_rounded),
+      label: Text(label),
     );
   }
 

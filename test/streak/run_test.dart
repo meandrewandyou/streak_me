@@ -37,6 +37,40 @@ void main() {
       expect(Run.fromJson(run.toJson()), run);
     });
 
+    test('stores a chosen end date on the same day or later', () {
+      final run = _started(
+        Run.start(
+          definitionId: 'read',
+          startDate: DateTime(2026, 3, 4, 22),
+          plannedEndDate: DateTime(2026, 3, 4, 15),
+          existing: const [],
+          now: () => now,
+          newId: () => 'dated',
+        ),
+      );
+
+      expect(run.startDate, DateTime.utc(2026, 3, 4));
+      expect(run.plannedEndDate, DateTime.utc(2026, 3, 4));
+      expect(run.toJson()['plannedEndDate'], '2026-03-04');
+      expect(Run.fromJson(run.toJson()), run);
+    });
+
+    test('rejects an end date before the start date', () {
+      final result = Run.start(
+        definitionId: 'read',
+        startDate: DateTime.utc(2026, 3, 4),
+        plannedEndDate: DateTime.utc(2026, 3, 3),
+        existing: const [],
+        now: () => now,
+        newId: () => 'dated',
+      );
+
+      expect(result, isA<RunStartRejected>());
+      expect((result as RunStartRejected).errors.map((error) => error.code), [
+        RunStartCode.endBeforeStart,
+      ]);
+    });
+
     test('omits a missing notification time', () {
       final run = _started(
         Run.start(
