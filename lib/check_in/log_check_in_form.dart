@@ -352,7 +352,7 @@ class _LogCheckInFormState extends State<LogCheckInForm> {
           key: const Key('saveCheckIn'),
           onPressed: _busy ? null : _submit,
           icon: const Icon(Icons.check_rounded),
-          label: const Text('Save'),
+          label: const Text('Done'),
         ),
       ],
     );

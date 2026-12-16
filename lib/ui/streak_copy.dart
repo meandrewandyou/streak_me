@@ -9,6 +9,31 @@ String shapeWords(Schedule schedule) {
   };
 }
 
+/// A short schedule line for a card, such as "3 times a day".
+///
+/// A specific-days streak that asks for the same count every day reads as a
+/// daily schedule. Any other specific-days streak lists its days.
+String cardSchedule(Schedule schedule) {
+  return switch (schedule) {
+    DailySchedule(:final dailyCount) => '${_frequency(dailyCount)} a day',
+    WeeklyAnyDaysSchedule(:final weeklyCount) =>
+      '${_frequency(weeklyCount)} a week',
+    WeeklySpecificDaysSchedule(:final days) when _sameEveryDay(days) =>
+      '${_frequency(days.first.requiredCount)} a day',
+    WeeklySpecificDaysSchedule() => describeSchedule(schedule),
+  };
+}
+
+bool _sameEveryDay(List<WeekdayCount> days) {
+  if (days.length != Weekday.values.length) return false;
+  final count = days.first.requiredCount;
+  final seen = <Weekday>{};
+  for (final day in days) {
+    if (day.requiredCount != count || !seen.add(day.weekday)) return false;
+  }
+  return seen.length == Weekday.values.length;
+}
+
 String describeSchedule(Schedule schedule) {
   return switch (schedule) {
     DailySchedule(:final dailyCount) => '${_frequency(dailyCount)} a day',

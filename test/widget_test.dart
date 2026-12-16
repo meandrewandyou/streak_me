@@ -1660,13 +1660,172 @@ void main() {
     expect(find.text('Mar 4, 2026'), findsOneWidget);
     expect(find.bySemanticsLabel('No end date'), findsOneWidget);
     expect(find.text('No check-ins yet.'), findsOneWidget);
-    expect(find.bySemanticsLabel('Logged today 0'), findsNothing);
+    expect(find.bySemanticsLabel('0 successful days'), findsNothing);
 
     await tester.tap(find.byKey(const Key('closeRunDetail')));
     await tester.pumpAndSettle();
 
     expect(find.text('Open-ended'), findsNothing);
-    expect(find.bySemanticsLabel('Logged today 0'), findsOneWidget);
+    expect(find.bySemanticsLabel('0 successful days'), findsOneWidget);
+  });
+
+  testWidgets('the active ring counts successful days', (tester) async {
+    final definitions = [_made(schedule: const DailySchedule(1))];
+
+    await _pumpWithRuns(
+      tester,
+      definitions: definitions,
+      runs: [_startedRun(definitions.single.id, DateTime.utc(2026, 3, 2))],
+      checkIns: _loggedDays('run-1', [
+        DateTime.utc(2026, 3, 2),
+        DateTime.utc(2026, 3, 3),
+      ]),
+      now: DateTime.utc(2026, 3, 4, 9),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Active'));
+    await tester.pumpAndSettle();
+
+    expect(find.bySemanticsLabel('2 successful days'), findsOneWidget);
+    expect(find.text('2/2'), findsNothing);
+  });
+
+  testWidgets('a finite run ring shows days out of the goal', (tester) async {
+    final definitions = [
+      _made(
+        schedule: const DailySchedule(1),
+        endDate: DateTime.utc(2026, 3, 6),
+      ),
+    ];
+
+    await _pumpWithRuns(
+      tester,
+      definitions: definitions,
+      runs: [_startedRun(definitions.single.id, DateTime.utc(2026, 3, 2))],
+      checkIns: _loggedDays('run-1', [
+        DateTime.utc(2026, 3, 2),
+        DateTime.utc(2026, 3, 3),
+      ]),
+      now: DateTime.utc(2026, 3, 4, 9),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Active'));
+    await tester.pumpAndSettle();
+
+    expect(find.bySemanticsLabel('2 of 5 days'), findsOneWidget);
+  });
+
+  testWidgets('the last check-in of a finite streak goes to History', (
+    tester,
+  ) async {
+    final definitions = [
+      _made(
+        schedule: const DailySchedule(1),
+        endDate: DateTime.utc(2026, 3, 4),
+      ),
+    ];
+    final runs = [_startedRun(definitions.single.id, DateTime.utc(2026, 3, 4))];
+    final checkIns = <CheckIn>[];
+
+    await _pumpWithRuns(
+      tester,
+      definitions: definitions,
+      runs: runs,
+      checkIns: checkIns,
+      now: DateTime.utc(2026, 3, 4, 9),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Active'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('check-in-run-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('saveCheckIn')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Goal reached!'), findsNothing);
+    expect(find.text('Completed'), findsOneWidget);
+    expect(find.text('Check in'), findsNothing);
+    expect(runs.single.status, RunStatus.ended);
+    expect(runs.single.outcome, RunOutcome.succeeded);
+    expect(runs.single.endedOn, DateTime.utc(2026, 3, 4));
+  });
+
+  testWidgets('a weekly card counts weeks and this week\'s check-ins', (
+    tester,
+  ) async {
+    final definitions = [_made(schedule: const WeeklyAnyDaysSchedule(4))];
+
+    await _pumpWithRuns(
+      tester,
+      definitions: definitions,
+      runs: [_startedRun(definitions.single.id, DateTime.utc(2026, 3, 2))],
+      checkIns: _loggedDays('run-1', [
+        DateTime.utc(2026, 3, 2),
+        DateTime.utc(2026, 3, 2),
+        DateTime.utc(2026, 3, 2),
+        DateTime.utc(2026, 3, 2),
+        DateTime.utc(2026, 3, 9),
+      ]),
+      now: DateTime.utc(2026, 3, 9, 9),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Active'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('4 times a week'), findsOneWidget);
+    expect(find.text('Week 2'), findsOneWidget);
+    expect(find.bySemanticsLabel('1 of 4 check-ins'), findsOneWidget);
+  });
+
+  testWidgets('a filled daily quota says Done for today', (tester) async {
+    final definitions = [_made(schedule: const DailySchedule(3))];
+
+    await _pumpWithRuns(
+      tester,
+      definitions: definitions,
+      runs: [_startedRun(definitions.single.id, DateTime.utc(2026, 3, 4))],
+      checkIns: _loggedDays('run-1', [
+        DateTime.utc(2026, 3, 4),
+        DateTime.utc(2026, 3, 4),
+        DateTime.utc(2026, 3, 4),
+      ]),
+      now: DateTime.utc(2026, 3, 4, 9),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Active'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('3 times a day'), findsOneWidget);
+    expect(find.text('Done for today'), findsOneWidget);
+    final button = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Done for today'),
+    );
+    expect(button.onPressed, isNull);
+  });
+
+  testWidgets('a filled weekly quota says Done this week', (tester) async {
+    final definitions = [_made(schedule: const WeeklyAnyDaysSchedule(2))];
+
+    await _pumpWithRuns(
+      tester,
+      definitions: definitions,
+      runs: [_startedRun(definitions.single.id, DateTime.utc(2026, 3, 2))],
+      checkIns: _loggedDays('run-1', [
+        DateTime.utc(2026, 3, 2),
+        DateTime.utc(2026, 3, 3),
+      ]),
+      now: DateTime.utc(2026, 3, 4, 9),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Active'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Done this week'), findsOneWidget);
+    expect(find.text('Week 1'), findsOneWidget);
+    final button = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Done this week'),
+    );
+    expect(button.onPressed, isNull);
   });
 
   testWidgets('a finite run shows its goal and check-ins newest first', (

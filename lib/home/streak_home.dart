@@ -9,6 +9,7 @@ import 'package:streak_me/check_in/progress_reveal.dart';
 import 'package:streak_me/editor/delete_dialogue.dart';
 import 'package:streak_me/editor/edit_streak_form.dart';
 import 'package:streak_me/editor/streak_form.dart';
+import 'package:streak_me/home/card_flight.dart';
 import 'package:streak_me/home/empty_state.dart';
 import 'package:streak_me/home/new_streak_button.dart';
 import 'package:streak_me/home/outcome_mark.dart';
@@ -28,6 +29,7 @@ import 'package:streak_me/streak/notification_answer.dart';
 import 'package:streak_me/streak/notification_plan.dart';
 import 'package:streak_me/streak/resolve_day.dart';
 import 'package:streak_me/streak/run.dart';
+import 'package:streak_me/streak/run_progress.dart';
 import 'package:streak_me/streak/settings.dart';
 import 'package:streak_me/streak/streak_stats.dart';
 import 'package:streak_me/theme.dart';
@@ -98,6 +100,9 @@ class _StreakHomeState extends State<StreakHome>
   ({String? actionId, String? payload})? _pendingTap;
   var _handledLaunch = false;
   late final TabController _tabs;
+  final _cardKeys = <String, GlobalKey>{};
+  final _historyTabKey = GlobalKey();
+  String? _hiddenRunId;
 
   @override
   void initState() {
@@ -421,10 +426,123 @@ class _StreakHomeState extends State<StreakHome>
         pickCheckInPhoto: widget.pickCheckInPhoto,
       ),
     );
-    if (saved == true && mounted) {
+    if (saved != true || !mounted) return;
+    List<CheckIn> logged;
+    try {
+      logged = await widget.loadCheckIns();
+    } catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'streak home',
+          context: ErrorDescription('while loading a new check-in'),
+        ),
+      );
+      if (mounted) await _reload();
+      return;
+    }
+    if (!mounted) return;
+    final finished = finishCompletedGoal(
+      run: run,
+      definition: definition,
+      checkIns: logged,
+      now: _now(),
+      weekStartsOn: _weekStartsOn(),
+    );
+    if (finished == null) {
       _tabs.index = 1;
       await _reload();
+      return;
     }
+    await _sendToHistory(definition, run, finished, logged);
+  }
+
+  /// Shows the finished ring, then shrinks the card into the History tab.
+  Future<void> _sendToHistory(
+    Definition definition,
+    Run run,
+    Run finished,
+    List<CheckIn> logged,
+  ) async {
+    setState(() {
+      _checkIns = logged;
+      _tabs.index = 1;
+      _openRunId = null;
+      _saveError = null;
+    });
+    await Future<void>.delayed(
+      TodayRing.fillDuration +
+          TodayRing.countFlipDuration +
+          const Duration(milliseconds: 80),
+    );
+    if (!mounted) return;
+    final from = _globalRect(_cardKey(run.id));
+    final to = _globalRect(_historyTabKey);
+    if (from != null && to != null) {
+      final card = IgnorePointer(
+        child: _activeCard(definition, run, keyed: false),
+      );
+      final done = Completer<void>();
+      late OverlayEntry entry;
+      var closed = false;
+      void close() {
+        if (closed) return;
+        closed = true;
+        entry.remove();
+        if (!done.isCompleted) done.complete();
+      }
+
+      entry = OverlayEntry(
+        builder: (context) =>
+            CardFlight(from: from, to: to, onDone: close, child: card),
+      );
+      setState(() => _hiddenRunId = run.id);
+      Overlay.of(context).insert(entry);
+      await done.future;
+    }
+    if (!mounted) return;
+    final runs = [
+      for (final item in _runs)
+        if (item.id == finished.id) finished else item,
+    ];
+    try {
+      await widget.saveRuns(runs);
+    } catch (error, stackTrace) {
+      if (mounted) {
+        setState(() {
+          _hiddenRunId = null;
+          _saveError = 'The streak could not be saved.';
+        });
+      }
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'streak home',
+          context: ErrorDescription('while finishing a completed goal'),
+        ),
+      );
+      if (mounted) await _reload();
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _runs = runs;
+      _checkIns = logged;
+      _hiddenRunId = null;
+      _openFinishedRunId = null;
+    });
+    _tabs.index = 2;
+    await _reload();
+  }
+
+  GlobalKey _cardKey(String id) => _cardKeys.putIfAbsent(id, GlobalKey.new);
+
+  Rect? _globalRect(GlobalKey key) {
+    final box = key.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.hasSize || !box.attached) return null;
+    return box.localToGlobal(Offset.zero) & box.size;
   }
 
   bool _hasActiveRun(String definitionId) {
@@ -661,19 +779,6 @@ class _StreakHomeState extends State<StreakHome>
     if (saved == true && mounted) await _reload();
   }
 
-  int _loggedToday(Run run) {
-    final today = _today();
-    var count = 0;
-    for (final checkIn in _checkIns) {
-      if (checkIn.runId != run.id ||
-          !sameCalendarDay(checkIn.calendarDay, today)) {
-        continue;
-      }
-      count += 1;
-    }
-    return count;
-  }
-
   Definition? _definitionFor(Run run) {
     for (final definition in _definitions) {
       if (definition.id == run.definitionId) return definition;
@@ -811,6 +916,7 @@ class _StreakHomeState extends State<StreakHome>
                   (Icons.bolt_rounded, 'Active'),
                   (Icons.history_rounded, 'History'),
                 ],
+                itemKeys: [null, null, _historyTabKey],
               ),
             ),
             if (!detailOpen) ...[
@@ -1013,29 +1119,45 @@ class _StreakHomeState extends State<StreakHome>
         message: 'Start one from Streaks and check in here every day.',
       );
     }
-    return ListView.separated(
+    return ListView.builder(
       padding: _listPadding(),
+      physics: _KeepOffsetWhenShrinking(
+        parent: ScrollConfiguration.of(context).getScrollPhysics(context),
+      ),
       itemCount: runs.length,
-      separatorBuilder: (context, index) => const SizedBox(height: 12),
       itemBuilder: (context, index) {
         final run = runs[index];
-        return _activeCard(_definitionFor(run)!, run);
+        return _activeCard(
+          _definitionFor(run)!,
+          run,
+          bottomGap: index == runs.length - 1 ? 0 : 12,
+        );
       },
     );
   }
 
-  Widget _activeCard(Definition definition, Run run) {
+  Widget _activeCard(
+    Definition definition,
+    Run run, {
+    bool keyed = true,
+    double bottomGap = 0,
+  }) {
     final text = Theme.of(context).textTheme;
     final palette = StreakPalette.of(context);
-    return GlassCard(
+    final card = GlassCard(
       padding: const EdgeInsets.fromLTRB(16, 16, 6, 16),
       child: Column(
         children: [
           Row(
             children: [
               TodayRing(
-                logged: _loggedToday(run),
-                required: _requiredOn(definition, _today()),
+                progress: runProgress(
+                  run: run,
+                  definition: definition,
+                  checkIns: _checkIns,
+                  today: _today(),
+                  weekStartsOn: _weekStartsOn(),
+                ),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -1048,6 +1170,12 @@ class _StreakHomeState extends State<StreakHome>
                       text.titleMedium,
                     ),
                     const SizedBox(height: 2),
+                    Text(
+                      cardSchedule(definition.schedule),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: text.bodySmall?.copyWith(color: palette.muted),
+                    ),
                     Text(
                       _dayLine(definition, run),
                       style: text.bodySmall?.copyWith(color: palette.muted),
@@ -1072,6 +1200,21 @@ class _StreakHomeState extends State<StreakHome>
         ],
       ),
     );
+    if (!keyed) return card;
+    return KeyedSubtree(
+      key: ValueKey(run.id),
+      child: AnimatedSize(
+        duration: CardFlight.duration,
+        curve: Curves.easeInCubic,
+        alignment: Alignment.topCenter,
+        child: _hiddenRunId == run.id
+            ? const SizedBox(width: double.infinity)
+            : Padding(
+                padding: EdgeInsets.only(bottom: bottomGap),
+                child: KeyedSubtree(key: _cardKey(run.id), child: card),
+              ),
+      ),
+    );
   }
 
   Widget _runActions(Definition definition, Run run) {
@@ -1089,12 +1232,18 @@ class _StreakHomeState extends State<StreakHome>
     if (isBeforeCalendarDay(today, run.startDate)) {
       return 'Starts ${formatDate(run.startDate)}';
     }
-    final day = inclusiveDayCount(run.startDate, today);
+    final weekly = definition.schedule is! DailySchedule;
+    final current = weekly
+        ? elapsedWeekCount(run.startDate, today, _weekStartsOn())
+        : inclusiveDayCount(run.startDate, today);
+    final noun = weekly ? 'Week' : 'Day';
     final goal = run.plannedEndDate ?? definition.endDate;
-    if (goal == null || goal.isBefore(run.startDate)) return 'Day $day';
-    final length = inclusiveDayCount(run.startDate, goal);
-    if (day > length) return 'Day $day · Goal reached';
-    return 'Day $day of $length';
+    if (goal == null || goal.isBefore(run.startDate)) return '$noun $current';
+    final length = weekly
+        ? elapsedWeekCount(run.startDate, goal, _weekStartsOn())
+        : inclusiveDayCount(run.startDate, goal);
+    if (current > length) return '$noun $current · Goal reached';
+    return '$noun $current of $length';
   }
 
   Widget _runDetail(Definition definition, Run run) {
@@ -1306,20 +1455,29 @@ class _StreakHomeState extends State<StreakHome>
 
   Widget _checkInButton(Definition definition, Run run) {
     final palette = StreakPalette.of(context);
-    final finishedSingle =
-        awaitsSingleLogToday(definition, _today()) && _loggedToday(run) >= 1;
+    final progress = runProgress(
+      run: run,
+      definition: definition,
+      checkIns: _checkIns,
+      today: _today(),
+      weekStartsOn: _weekStartsOn(),
+    );
+    final finished = progress.periodMet;
+    final doneLabel = progress.unit == ProgressUnit.week
+        ? 'Done this week'
+        : 'Done for today';
     return FilledButton.icon(
       key: ValueKey('check-in-${run.id}'),
-      onPressed: finishedSingle ? null : () => _openLog(definition, run),
+      onPressed: finished ? null : () => _openLog(definition, run),
       style: FilledButton.styleFrom(
         minimumSize: const Size(0, 48),
         disabledBackgroundColor: palette.accentSoft,
         disabledForegroundColor: palette.accentInk,
       ),
       icon: Icon(
-        finishedSingle ? Icons.check_circle_rounded : Icons.add_task_rounded,
+        finished ? Icons.check_circle_rounded : Icons.add_task_rounded,
       ),
-      label: Text(finishedSingle ? 'Done for today' : 'Check in'),
+      label: Text(finished ? doneLabel : 'Check in'),
     );
   }
 
@@ -1599,23 +1757,6 @@ Definition? _definitionIn(List<Definition> definitions, Run run) {
   return null;
 }
 
-/// How many check-ins [definition] asks for on [day], or null when the
-/// schedule only counts per week.
-int? _requiredOn(Definition definition, DateTime day) {
-  switch (definition.schedule) {
-    case DailySchedule(:final dailyCount):
-      return dailyCount;
-    case WeeklySpecificDaysSchedule(:final days):
-      final weekday = Weekday.values[day.weekday - 1];
-      for (final entry in days) {
-        if (entry.weekday == weekday) return entry.requiredCount;
-      }
-      return 0;
-    case WeeklyAnyDaysSchedule():
-      return null;
-  }
-}
-
 String _kindWord(RunKind kind) {
   return switch (kind) {
     RunKind.open => 'Open-ended',
@@ -1704,3 +1845,45 @@ const _longMonths = [
   'November',
   'December',
 ];
+
+/// Keeps the scroll offset when a card's space closes.
+///
+/// Clamping would pull every card downward. Holding the offset leaves the
+/// cards above the gap where they are, and the cards below move up into it.
+class _KeepOffsetWhenShrinking extends ScrollPhysics {
+  const _KeepOffsetWhenShrinking({super.parent});
+
+  @override
+  _KeepOffsetWhenShrinking applyTo(ScrollPhysics? ancestor) {
+    return _KeepOffsetWhenShrinking(parent: buildParent(ancestor));
+  }
+
+  @override
+  double adjustPositionForNewDimensions({
+    required ScrollMetrics oldPosition,
+    required ScrollMetrics newPosition,
+    required bool isScrolling,
+    required double velocity,
+  }) {
+    final next = super.adjustPositionForNewDimensions(
+      oldPosition: oldPosition,
+      newPosition: newPosition,
+      isScrolling: isScrolling,
+      velocity: velocity,
+    );
+    final shrank = newPosition.maxScrollExtent < oldPosition.maxScrollExtent;
+    if (shrank && next < oldPosition.pixels) return oldPosition.pixels;
+    return next;
+  }
+
+  @override
+  Simulation? createBallisticSimulation(
+    ScrollMetrics position,
+    double velocity,
+  ) {
+    if (position.pixels > position.maxScrollExtent && velocity == 0) {
+      return null;
+    }
+    return super.createBallisticSimulation(position, velocity);
+  }
+}

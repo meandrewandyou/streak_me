@@ -19,6 +19,51 @@ Future<void> seedSampleStreaks({
   await _addChartSample(definitions, runs, checkIns);
   await _addFailedSample(definitions, runs);
   await _addPhotoSample(definitions, runs, checkIns, supportDirectory);
+  await _removeRingSamples(definitions, runs, checkIns);
+}
+
+/// Drops the streaks that were planted to look at the progress ring.
+Future<void> _removeRingSamples(
+  DefinitionStore definitions,
+  RunStore runs,
+  CheckInStore checkIns,
+) async {
+  const sampleIds = {
+    'ring-daily-empty',
+    'ring-daily-waiting',
+    'ring-daily-done',
+    'ring-daily-partial',
+    'ring-week-partial',
+    'ring-week-done',
+    'ring-set-days',
+    'ring-goal-days',
+    'ring-goal-checkins',
+    'ring-goal-weeks',
+    'ring-next-copy',
+  };
+  final storedDefinitions = await definitions.load();
+  final keptDefinitions = [
+    for (final definition in storedDefinitions)
+      if (!sampleIds.contains(definition.id)) definition,
+  ];
+  if (keptDefinitions.length != storedDefinitions.length) {
+    await definitions.save(keptDefinitions);
+  }
+  final storedRuns = await runs.load();
+  final removedRunIds = {
+    for (final run in storedRuns)
+      if (sampleIds.contains(run.definitionId)) run.id,
+  };
+  if (removedRunIds.isEmpty) return;
+  await runs.save([
+    for (final run in storedRuns)
+      if (!removedRunIds.contains(run.id)) run,
+  ]);
+  final storedCheckIns = await checkIns.load();
+  await checkIns.save([
+    for (final checkIn in storedCheckIns)
+      if (!removedRunIds.contains(checkIn.runId)) checkIn,
+  ]);
 }
 
 /// A finished Reading run with several logged days, including a gap.

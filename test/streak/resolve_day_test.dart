@@ -519,6 +519,78 @@ void main() {
       expect(identical(again, ended), isTrue);
     });
   });
+
+  group('finishCompletedGoal', () {
+    test('the last day of a goal finishes on that day', () {
+      final run = _run(monday);
+      final definition = _definition(const DailySchedule(1), monday);
+      final done = finishCompletedGoal(
+        run: run,
+        definition: definition,
+        checkIns: _logs(run.id, monday, [monday]),
+        now: _at(monday),
+      );
+
+      expect(done, isNotNull);
+      expect(done!.status, RunStatus.ended);
+      expect(done.outcome, RunOutcome.succeeded);
+      expect(done.endedOn, monday);
+    });
+
+    test('a goal with a day still to log stays active', () {
+      final run = _run(monday);
+      final done = finishCompletedGoal(
+        run: run,
+        definition: _definition(const DailySchedule(1), wednesday),
+        checkIns: _logs(run.id, monday, [monday]),
+        now: _at(tuesday),
+      );
+
+      expect(done, isNull);
+    });
+
+    test('a full weekly quota finishes before the week ends', () {
+      final run = _run(monday);
+      final done = finishCompletedGoal(
+        run: run,
+        definition: _definition(const WeeklyAnyDaysSchedule(2), sunday),
+        checkIns: _logs(run.id, monday, [monday, tuesday]),
+        now: _at(wednesday),
+      );
+
+      expect(done, isNotNull);
+      expect(done!.outcome, RunOutcome.succeeded);
+      expect(done.endedOn, wednesday);
+    });
+
+    test('an open run and a kept run stay as they are', () {
+      final run = _run(monday);
+      expect(
+        finishCompletedGoal(
+          run: run,
+          definition: _definition(const DailySchedule(1), null),
+          checkIns: _logs(run.id, monday, [monday]),
+          now: _at(monday),
+        ),
+        isNull,
+      );
+      final kept = run.withScore(
+        updatedAt: _at(monday),
+        plannedEndDate: wednesday,
+        status: RunStatus.active,
+        outcome: RunOutcome.succeeded,
+      );
+      expect(
+        finishCompletedGoal(
+          run: kept,
+          definition: _definition(const DailySchedule(1), wednesday),
+          checkIns: _logs(run.id, monday, [monday, tuesday, wednesday]),
+          now: _at(wednesday),
+        ),
+        isNull,
+      );
+    });
+  });
 }
 
 Definition _definition(

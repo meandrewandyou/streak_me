@@ -10,11 +10,13 @@ class TabPill extends StatelessWidget {
     required this.controller,
     required this.enabled,
     required this.tabs,
+    this.itemKeys,
   });
 
   final TabController controller;
   final bool enabled;
   final List<(IconData, String)> tabs;
+  final List<Key?>? itemKeys;
 
   @override
   Widget build(BuildContext context) {
@@ -41,6 +43,9 @@ class TabPill extends StatelessWidget {
                   children: [
                     for (final (index, (icon, label)) in tabs.indexed)
                       Expanded(
+                        key: itemKeys != null && index < itemKeys!.length
+                            ? itemKeys![index]
+                            : null,
                         child: Semantics(
                           selected: index == current,
                           button: true,

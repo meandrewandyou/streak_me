@@ -106,6 +106,49 @@ Run applyContinuation({
   };
 }
 
+/// Ends a finite [run] as a success when every required check-in is logged.
+///
+/// Returns null for an open run, a run already kept going, an ended run, or a
+/// goal that still has a check-in left. A weekly quota can be full before the
+/// goal's last calendar day; the run then ends on today.
+Run? finishCompletedGoal({
+  required Run run,
+  required Definition? definition,
+  required List<CheckIn> checkIns,
+  required DateTime now,
+  Weekday weekStartsOn = Weekday.monday,
+}) {
+  if (definition == null ||
+      run.status == RunStatus.ended ||
+      run.outcome == RunOutcome.succeeded) {
+    return null;
+  }
+  final goal = run.plannedEndDate ?? definition.endDate;
+  if (goal == null || goal.isBefore(run.startDate)) return null;
+  if (!_requirementsMet(
+    intervalStart: run.startDate,
+    intervalEnd: goal,
+    schedule: definition.schedule,
+    checkIns: checkIns,
+    runId: run.id,
+    weekStartsOn: weekStartsOn,
+  )) {
+    return null;
+  }
+  final today = _calendarDay(now);
+  var endedOn = today.isBefore(goal) ? today : goal;
+  if (endedOn.isBefore(run.startDate)) endedOn = run.startDate;
+  return run.withScore(
+    updatedAt: now,
+    plannedEndDate: goal,
+    extensionCount: run.extensionCount,
+    status: RunStatus.ended,
+    outcome: RunOutcome.succeeded,
+    endedAt: now,
+    endedOn: endedOn,
+  );
+}
+
 /// Ends [run] early because the person stopped it.
 ///
 /// Days already over are scored first, so an earlier miss or a waiting goal
