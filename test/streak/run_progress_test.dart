@@ -280,25 +280,6 @@ void main() {
     );
   });
 
-  test('a run kept past its goal tracks the next copy', () {
-    final progress = _progress(
-      schedule: const DailySchedule(1),
-      start: monday,
-      end: wednesday,
-      today: thursday,
-      logs: [monday, tuesday, wednesday, thursday],
-      kept: true,
-    );
-
-    _expect(
-      progress,
-      completed: 1,
-      goal: 3,
-      fraction: 1,
-      semantics: '1 of 3 days',
-    );
-  });
-
   test('before the start date the ring is empty', () {
     final progress = _progress(
       schedule: const DailySchedule(1),
@@ -384,19 +365,11 @@ RunProgress _progress({
   required DateTime today,
   required List<DateTime> logs,
   DateTime? end,
-  bool kept = false,
   Weekday weekStartsOn = Weekday.monday,
 }) {
   final run = _run(start);
   return runProgress(
-    run: kept
-        ? run.withScore(
-            updatedAt: DateTime.utc(2026, 3, 4),
-            plannedEndDate: end,
-            status: RunStatus.active,
-            outcome: RunOutcome.succeeded,
-          )
-        : run,
+    run: run,
     definition: _definition(schedule, end),
     checkIns: _logs(start, logs),
     today: today,

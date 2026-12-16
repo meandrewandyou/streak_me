@@ -20,7 +20,7 @@ void main() {
     expect(sunday.weekday, DateTime.sunday);
   });
 
-  DayResolution score({
+  Run score({
     required DateTime start,
     required DateTime now,
     Schedule schedule = const DailySchedule(1),
@@ -43,16 +43,14 @@ void main() {
 
   test('a daily start day misses after it ends, and today does not', () {
     final missed = score(start: monday, now: tuesday);
-    expect(missed.awaitingChoice, isFalse);
-    expect(missed.run.status, RunStatus.ended);
-    expect(missed.run.outcome, RunOutcome.endedOpen);
-    expect(missed.run.endedOn, monday);
+    expect(missed.status, RunStatus.ended);
+    expect(missed.outcome, RunOutcome.endedOpen);
+    expect(missed.endedOn, monday);
 
     final today = score(start: tuesday, now: tuesday);
-    expect(today.awaitingChoice, isFalse);
-    expect(today.run.status, RunStatus.active);
-    expect(today.run.outcome, isNull);
-    expect(today.run.updatedAt, _run(tuesday).updatedAt);
+    expect(today.status, RunStatus.active);
+    expect(today.outcome, isNull);
+    expect(today.updatedAt, _run(tuesday).updatedAt);
   });
 
   test('two check-ins meet a daily count of 2, and one misses', () {
@@ -62,7 +60,7 @@ void main() {
       schedule: const DailySchedule(2),
       logs: [monday, monday],
     );
-    expect(met.run.status, RunStatus.active);
+    expect(met.status, RunStatus.active);
 
     final missed = score(
       start: monday,
@@ -70,8 +68,8 @@ void main() {
       schedule: const DailySchedule(2),
       logs: [monday],
     );
-    expect(missed.run.outcome, RunOutcome.endedOpen);
-    expect(missed.run.endedOn, monday);
+    expect(missed.outcome, RunOutcome.endedOpen);
+    expect(missed.endedOn, monday);
   });
 
   test('an unlisted weekday does not end the run, and a short one does', () {
@@ -82,8 +80,8 @@ void main() {
         WeekdayCount(weekday: Weekday.friday, requiredCount: 1),
       ]),
     );
-    expect(unlisted.run.status, RunStatus.active);
-    expect(unlisted.run.outcome, isNull);
+    expect(unlisted.status, RunStatus.active);
+    expect(unlisted.outcome, isNull);
 
     final listed = score(
       start: monday,
@@ -93,18 +91,18 @@ void main() {
       ]),
       logs: [monday],
     );
-    expect(listed.run.outcome, RunOutcome.endedOpen);
-    expect(listed.run.endedOn, monday);
+    expect(listed.outcome, RunOutcome.endedOpen);
+    expect(listed.endedOn, monday);
   });
 
   test('an any-day week waits until its end, then misses or holds', () {
     const schedule = WeeklyAnyDaysSchedule(3);
     final fridayScore = score(start: monday, now: friday, schedule: schedule);
-    expect(fridayScore.run.status, RunStatus.active);
+    expect(fridayScore.status, RunStatus.active);
 
     final missed = score(start: monday, now: nextMonday, schedule: schedule);
-    expect(missed.run.outcome, RunOutcome.endedOpen);
-    expect(missed.run.endedOn, sunday);
+    expect(missed.outcome, RunOutcome.endedOpen);
+    expect(missed.endedOn, sunday);
 
     final met = score(
       start: monday,
@@ -112,8 +110,8 @@ void main() {
       schedule: schedule,
       logs: [monday, monday, monday],
     );
-    expect(met.run.status, RunStatus.active);
-    expect(met.run.outcome, isNull);
+    expect(met.status, RunStatus.active);
+    expect(met.outcome, isNull);
   });
 
   test('a Sunday week start evaluates the week on Saturday', () {
@@ -124,8 +122,8 @@ void main() {
       weekStartsOn: Weekday.sunday,
     );
 
-    expect(missed.run.outcome, RunOutcome.endedOpen);
-    expect(missed.run.endedOn, saturday);
+    expect(missed.outcome, RunOutcome.endedOpen);
+    expect(missed.endedOn, saturday);
   });
 
   test('a finite any-day goal ending mid-week is due that day', () {
@@ -137,9 +135,8 @@ void main() {
       endDate: wednesday,
       logs: [thursday, thursday, thursday],
     );
-    expect(missed.run.outcome, RunOutcome.failed);
-    expect(missed.run.endedOn, wednesday);
-    expect(missed.run.extensionCount, 0);
+    expect(missed.outcome, RunOutcome.failed);
+    expect(missed.endedOn, wednesday);
 
     final met = score(
       start: monday,
@@ -148,17 +145,17 @@ void main() {
       endDate: wednesday,
       logs: [monday, tuesday, wednesday],
     );
-    expect(met.awaitingChoice, isTrue);
-    expect(met.run.status, RunStatus.active);
-    expect(met.run.outcome, isNull);
-    expect(met.run.plannedEndDate, wednesday);
+    expect(met.status, RunStatus.ended);
+    expect(met.outcome, RunOutcome.succeeded);
+    expect(met.plannedEndDate, wednesday);
+    expect(met.endedOn, wednesday);
   });
 
   test(
     'an open miss sets the longest run, does not fail, and can start again',
     () {
       final resolved = score(start: monday, now: wednesday, logs: [monday]);
-      final ended = resolved.run;
+      final ended = resolved;
 
       expect(ended.outcome, RunOutcome.endedOpen);
       expect(ended.endedOn, tuesday);
@@ -198,10 +195,9 @@ void main() {
       endDate: sunday,
       logs: [monday],
     );
-    final ended = resolved.run;
+    final ended = resolved;
 
     expect(ended.outcome, RunOutcome.failed);
-    expect(ended.extensionCount, 0);
     expect(ended.toJson().containsKey('extensionCount'), isFalse);
     expect(
       streakStats(ended.definitionId, [
@@ -226,15 +222,16 @@ void main() {
     );
   });
 
-  test('the goal waits when the last day is logged or needs nothing', () {
+  test('the goal ends when the last day is logged or needs nothing', () {
     final logged = score(
       start: monday,
       now: wednesday,
       endDate: wednesday,
       logs: [monday, tuesday, wednesday],
     );
-    expect(logged.awaitingChoice, isTrue);
-    expect(logged.run.outcome, isNull);
+    expect(logged.status, RunStatus.ended);
+    expect(logged.outcome, RunOutcome.succeeded);
+    expect(logged.endedOn, wednesday);
 
     final quietEnd = score(
       start: monday,
@@ -245,7 +242,9 @@ void main() {
       ]),
       logs: [monday],
     );
-    expect(quietEnd.awaitingChoice, isTrue);
+    expect(quietEnd.status, RunStatus.ended);
+    expect(quietEnd.outcome, RunOutcome.succeeded);
+    expect(quietEnd.endedOn, sunday);
 
     final beforeTheEnd = score(
       start: monday,
@@ -256,131 +255,43 @@ void main() {
       ]),
       logs: [monday],
     );
-    expect(beforeTheEnd.awaitingChoice, isFalse);
-    expect(beforeTheEnd.run.status, RunStatus.active);
+    expect(beforeTheEnd.status, RunStatus.active);
+    expect(beforeTheEnd.outcome, isNull);
   });
 
-  test('an end date before the start date waits for the dialogue', () {
+  test('an end date before the start date ends on the start date', () {
     final resolved = score(start: wednesday, now: wednesday, endDate: monday);
 
-    expect(resolved.awaitingChoice, isTrue);
-    expect(resolved.run.plannedEndDate, monday);
-    expect(resolved.run.outcome, isNull);
+    expect(resolved.status, RunStatus.ended);
+    expect(resolved.outcome, RunOutcome.succeeded);
+    expect(resolved.plannedEndDate, monday);
+    expect(resolved.endedOn, wednesday);
   });
 
-  test('finish and keep active persist, and an early choice does nothing', () {
-    final waiting = score(
-      start: monday,
-      now: wednesday,
-      endDate: wednesday,
-      logs: [monday, tuesday, wednesday],
-    );
-    final definition = _definition(const DailySchedule(1), wednesday);
-    final logs = _logs(waiting.run.id, monday, [monday, tuesday, wednesday]);
-    final clock = _at(wednesday);
-
-    final finished = applyContinuation(
-      run: waiting.run,
-      definition: definition,
-      checkIns: logs,
-      now: clock,
-      choice: ContinuationChoice.finish,
-    );
-    expect(finished.status, RunStatus.ended);
-    expect(finished.outcome, RunOutcome.succeeded);
-    expect(finished.extensionCount, 0);
-    expect(finished.endedOn, wednesday);
-    expect(finished.endedAt, clock);
-
-    final kept = applyContinuation(
-      run: waiting.run,
-      definition: definition,
-      checkIns: logs,
-      now: clock,
-      choice: ContinuationChoice.keepActive,
-    );
-    expect(kept.status, RunStatus.active);
-    expect(kept.outcome, RunOutcome.succeeded);
-    expect(kept.endedAt, isNull);
-    expect(kept.endedOn, isNull);
-
-    final active = _run(monday);
-    final unchanged = applyContinuation(
-      run: active,
-      definition: definition,
-      checkIns: const [],
-      now: _at(monday),
-      choice: ContinuationChoice.finish,
-    );
-    expect(identical(unchanged, active), isTrue);
-  });
-
-  test('extra copies increase the badge, and a short copy stays a success', () {
-    final definition = _definition(const DailySchedule(1), wednesday);
-    final kept = applyContinuation(
-      run: score(
-        start: monday,
-        now: wednesday,
-        endDate: wednesday,
-        logs: [monday, tuesday, wednesday],
-      ).run,
-      definition: definition,
-      checkIns: _logs('run-1', monday, [monday, tuesday, wednesday]),
-      now: _at(wednesday),
-      choice: ContinuationChoice.keepActive,
+  test('a previously continued run closes on its goal', () {
+    final kept = _run(monday).withScore(
+      updatedAt: _at(wednesday),
+      plannedEndDate: wednesday,
+      status: RunStatus.active,
+      outcome: RunOutcome.succeeded,
     );
 
-    final oneCopy = resolveDay(
+    final closed = resolveDay(
       run: kept,
-      definition: definition,
-      checkIns: _logs('run-1', monday, [
-        monday,
-        tuesday,
-        wednesday,
-        thursday,
-        friday,
-        saturday,
-      ]),
-      now: _at(sunday),
-    );
-    expect(oneCopy.awaitingChoice, isFalse);
-    expect(oneCopy.run.status, RunStatus.active);
-    expect(oneCopy.run.outcome, RunOutcome.succeeded);
-    expect(oneCopy.run.extensionCount, 1);
-
-    final twoCopies = resolveDay(
-      run: kept,
-      definition: definition,
-      checkIns: _logs('run-1', monday, [
-        monday,
-        tuesday,
-        wednesday,
-        thursday,
-        friday,
-        saturday,
-        sunday,
-        nextMonday,
-        DateTime.utc(2026, 3, 10),
-      ]),
-      now: _at(DateTime.utc(2026, 3, 11)),
-    );
-    expect(twoCopies.run.extensionCount, 2);
-    expect(twoCopies.run.status, RunStatus.active);
-
-    final missedCopy = resolveDay(
-      run: kept,
-      definition: definition,
-      checkIns: _logs('run-1', monday, [monday, tuesday, wednesday]),
+      definition: _definition(const DailySchedule(1), wednesday),
+      checkIns: _logs('run-1', monday, [monday, tuesday, wednesday, thursday]),
       now: _at(friday),
     );
-    expect(missedCopy.run.status, RunStatus.ended);
-    expect(missedCopy.run.outcome, RunOutcome.succeeded);
-    expect(missedCopy.run.extensionCount, 0);
-    expect(missedCopy.run.endedOn, thursday);
+
+    expect(closed.status, RunStatus.ended);
+    expect(closed.outcome, RunOutcome.succeeded);
+    expect(closed.endedOn, wednesday);
+    expect(closed.plannedEndDate, wednesday);
+    expect(closed.endedAt, _at(friday));
   });
 
   test('an ended run scored again does not change', () {
-    final ended = score(start: monday, now: tuesday).run;
+    final ended = score(start: monday, now: tuesday);
     final again = resolveDay(
       run: ended,
       definition: _definition(const DailySchedule(1), null),
@@ -388,8 +299,7 @@ void main() {
       now: _at(friday),
     );
 
-    expect(again.awaitingChoice, isFalse);
-    expect(identical(again.run, ended), isTrue);
+    expect(identical(again, ended), isTrue);
   });
 
   test('a missing definition leaves the run unchanged', () {
@@ -401,8 +311,7 @@ void main() {
       now: _at(friday),
     );
 
-    expect(identical(resolved.run, active), isTrue);
-    expect(resolved.awaitingChoice, isFalse);
+    expect(identical(resolved, active), isTrue);
   });
 
   group('stopRun', () {
@@ -450,11 +359,10 @@ void main() {
       expect(stopped.plannedEndDate, sunday);
     });
 
-    test('an extendable run finishes as a success with its count', () {
+    test('a previously continued run finishes as a success on its goal', () {
       final kept = _run(monday).withScore(
         updatedAt: _at(wednesday),
         plannedEndDate: tuesday,
-        extensionCount: 1,
         status: RunStatus.active,
         outcome: RunOutcome.succeeded,
       );
@@ -469,8 +377,7 @@ void main() {
 
       expect(stopped.status, RunStatus.ended);
       expect(stopped.outcome, RunOutcome.succeeded);
-      expect(stopped.extensionCount, 1);
-      expect(stopped.endedOn, friday);
+      expect(stopped.endedOn, tuesday);
       expect(stopped.plannedEndDate, tuesday);
     });
 
@@ -563,7 +470,7 @@ void main() {
       expect(done.endedOn, wednesday);
     });
 
-    test('an open run and a kept run stay as they are', () {
+    test('an open run and an already succeeded run stay as they are', () {
       final run = _run(monday);
       expect(
         finishCompletedGoal(

@@ -76,7 +76,6 @@ class _StopDialogueState extends State<StopDialogue> {
     final palette = StreakPalette.of(context);
     final kind = runKind(widget.run, widget.definition);
     final goal = widget.run.plannedEndDate ?? widget.definition.endDate;
-    final count = widget.run.extensionCount;
     final explanation = switch (kind) {
       RunKind.open =>
         "The run ends today. Open-ended streaks can't fail, so this won't "
@@ -84,23 +83,11 @@ class _StopDialogueState extends State<StopDialogue> {
       RunKind.finite =>
         'Your goal is ${formatDate(goal!)}. Stopping before then counts as '
             'missed. You can start it again from Streaks.',
-      RunKind.extendable =>
-        count > 0
-            ? 'You already reached your goal, so it finishes as a success and '
-                  'keeps its +$count badge.'
-            : 'You already reached your goal, so it finishes as a success.',
     };
-    final action = kind == RunKind.extendable ? 'Finish' : 'Stop';
     return GlassAlert(
-      icon: kind == RunKind.extendable
-          ? Icons.flag_rounded
-          : Icons.stop_circle_outlined,
-      tone: switch (kind) {
-        RunKind.open => GlassTint.neutral,
-        RunKind.finite => GlassTint.failure,
-        RunKind.extendable => GlassTint.success,
-      },
-      title: Text('$action this streak?'),
+      icon: Icons.stop_circle_outlined,
+      tone: kind == RunKind.open ? GlassTint.neutral : GlassTint.failure,
+      title: const Text('Stop this streak?'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -124,7 +111,7 @@ class _StopDialogueState extends State<StopDialogue> {
                   foregroundColor: Colors.white,
                 )
               : null,
-          child: Text(action),
+          child: const Text('Stop'),
         ),
       ],
     );

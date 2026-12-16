@@ -94,22 +94,6 @@ void main() {
     expect(stats.timesFailed, 1);
   });
 
-  test('a kept-active success counts through today', () {
-    final stats = streakStats(definitionId, [
-      ActiveStreakRun(
-        definitionId: definitionId,
-        startDate: _day(2026, 3, 1),
-        outcome: RunOutcome.succeeded,
-        today: _day(2026, 3, 4),
-      ),
-    ]);
-
-    expect(stats.timesStarted, 1);
-    expect(stats.timesSucceeded, 1);
-    expect(stats.timesFailed, 0);
-    expect(stats.longestRun, 4);
-  });
-
   test('the shared day count names one day and several days', () {
     expect(inclusiveDayCount(_day(2026, 1, 1), _day(2026, 1, 1)), 1);
     expect(inclusiveDayCount(_day(2026, 1, 1), _day(2026, 1, 2)), 2);

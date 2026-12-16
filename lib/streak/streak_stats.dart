@@ -15,15 +15,7 @@ final class ActiveStreakRun extends StreakRun {
   const ActiveStreakRun({
     required super.definitionId,
     required super.startDate,
-    this.outcome,
-    this.today,
   });
-
-  /// Set when the goal was met and the run was kept active.
-  final RunOutcome? outcome;
-
-  /// Local calendar day through which a kept-active success is counted.
-  final DateTime? today;
 }
 
 /// A run that has ended on [endedDate].
@@ -71,9 +63,8 @@ final class StreakStats {
 /// Derives the four My Streaks counts for [definitionId].
 ///
 /// Every matching run counts as started. An ended run sets the longest run
-/// from its start date through its ended date. A run kept active after success
-/// also counts as a success, from its start date through [ActiveStreakRun.today].
-/// [RunOutcome.endedOpen] does not count as a failure.
+/// from its start date through its ended date. [RunOutcome.endedOpen] does
+/// not count as a failure.
 StreakStats streakStats(String definitionId, List<StreakRun> runs) {
   var timesStarted = 0;
   var longestRun = 0;
@@ -84,11 +75,6 @@ StreakStats streakStats(String definitionId, List<StreakRun> runs) {
     if (run.definitionId != definitionId) continue;
     timesStarted += 1;
     switch (run) {
-      case ActiveStreakRun(:final outcome, :final startDate, :final today)
-          when outcome == RunOutcome.succeeded && today != null:
-        final length = inclusiveDayCount(startDate, today);
-        if (length > longestRun) longestRun = length;
-        timesSucceeded += 1;
       case ActiveStreakRun():
         break;
       case EndedStreakRun(:final outcome, :final startDate, :final endedDate):
@@ -115,8 +101,7 @@ StreakStats streakStats(String definitionId, List<StreakRun> runs) {
 
 /// Inclusive calendar days from [start] through [end].
 ///
-/// This is the length [streakStats] uses for an ended run and for a success
-/// that is still active.
+/// This is the length [streakStats] uses for an ended run.
 int inclusiveDayCount(DateTime start, DateTime end) {
   final startDay = DateTime.utc(start.year, start.month, start.day);
   final endDay = DateTime.utc(end.year, end.month, end.day);

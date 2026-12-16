@@ -4,22 +4,21 @@ import 'definition.dart';
 
 /// Outcome stored on a run.
 ///
-/// Absent while the run is still going, except [RunOutcome.succeeded] after
-/// the person keeps it active.
+/// Absent while the run is still going. An older save may still say
+/// [RunOutcome.succeeded] on an active run until the next resolution closes it.
 enum RunOutcome { succeeded, failed, endedOpen }
 
 /// Whether a stored run is still going.
 enum RunStatus { active, ended }
 
 /// How a run is scored. Derived, never stored.
-enum RunKind { open, finite, extendable }
+enum RunKind { open, finite }
 
-/// The kind of [run], from its stored goal and outcome.
+/// The kind of [run], from its stored goal.
 ///
 /// The goal is the run's [Run.plannedEndDate], or [definition]'s end date
 /// before the first resolution copies it onto the run.
 RunKind runKind(Run run, Definition definition) {
-  if (run.outcome == RunOutcome.succeeded) return RunKind.extendable;
   if ((run.plannedEndDate ?? definition.endDate) == null) return RunKind.open;
   return RunKind.finite;
 }
@@ -65,7 +64,6 @@ final class Run {
     required this.notificationTime,
     required this.status,
     this.plannedEndDate,
-    this.extensionCount = 0,
     this.outcome,
     this.endedAt,
     this.endedOn,
@@ -85,12 +83,9 @@ final class Run {
   /// Copied from the definition end date. Absent for an open run.
   final DateTime? plannedEndDate;
 
-  /// Extra full copies of the original goal completed after the first success.
-  final int extensionCount;
-
   final RunStatus status;
 
-  /// Absent on an active run that has not been kept going.
+  /// Absent while the run is active.
   final RunOutcome? outcome;
 
   /// When the ending was recorded. Absent while the run is active.
@@ -155,7 +150,6 @@ final class Run {
     final status = _requiredStatus(map['status']);
     final outcome = _readOutcome(map['outcome']);
     final plannedEndDate = _optionalCalendarDate(map, 'plannedEndDate');
-    final extensionCount = _readExtensionCount(map);
     final endedAt = _optionalTimestamp(map, 'endedAt');
     final endedOn = _optionalCalendarDate(map, 'endedOn');
     _checkEnding(status, outcome, endedAt, endedOn);
@@ -168,7 +162,6 @@ final class Run {
       notificationTime: _readNotificationTime(map['notificationTime']),
       status: status,
       plannedEndDate: plannedEndDate,
-      extensionCount: extensionCount,
       outcome: outcome,
       endedAt: endedAt,
       endedOn: endedOn,
@@ -186,7 +179,6 @@ final class Run {
         'notificationTime': notificationTime!.toJson(),
       if (plannedEndDate != null)
         'plannedEndDate': _formatDate(plannedEndDate!),
-      if (extensionCount != 0) 'extensionCount': extensionCount,
       'status': status.name,
       if (outcome != null) 'outcome': outcome!.name,
       if (endedAt != null) 'endedAt': endedAt!.toUtc().toIso8601String(),
@@ -204,7 +196,6 @@ final class Run {
       other.startDate == startDate &&
       other.notificationTime == notificationTime &&
       other.plannedEndDate == plannedEndDate &&
-      other.extensionCount == extensionCount &&
       other.status == status &&
       other.outcome == outcome &&
       other.endedAt == endedAt &&
@@ -220,7 +211,6 @@ final class Run {
     notificationTime,
     status,
     plannedEndDate,
-    extensionCount,
     outcome,
     endedAt,
     endedOn,
@@ -233,7 +223,6 @@ final class Run {
   Run withScore({
     required DateTime updatedAt,
     DateTime? plannedEndDate,
-    int extensionCount = 0,
     required RunStatus status,
     RunOutcome? outcome,
     DateTime? endedAt,
@@ -242,7 +231,6 @@ final class Run {
     final recordedAt = endedAt?.toUtc();
     final sameScore =
         plannedEndDate == this.plannedEndDate &&
-        extensionCount == this.extensionCount &&
         status == this.status &&
         outcome == this.outcome &&
         recordedAt == this.endedAt &&
@@ -256,7 +244,6 @@ final class Run {
       startDate: startDate,
       notificationTime: notificationTime,
       plannedEndDate: plannedEndDate,
-      extensionCount: extensionCount,
       status: status,
       outcome: outcome,
       endedAt: recordedAt,
@@ -337,17 +324,6 @@ RunOutcome? _readOutcome(Object? value) {
       'outcome must be succeeded, failed, or endedOpen',
     ),
   };
-}
-
-int _readExtensionCount(Map<String, Object?> map) {
-  if (!map.containsKey('extensionCount')) return 0;
-  final value = map['extensionCount'];
-  if (value is! int || value < 0) {
-    throw const FormatException(
-      'extensionCount must be an integer of 0 or more',
-    );
-  }
-  return value;
 }
 
 DateTime? _optionalTimestamp(Map<String, Object?> map, String label) {

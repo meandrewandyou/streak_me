@@ -2,45 +2,25 @@ import 'check_in.dart';
 import 'definition.dart';
 import 'run.dart';
 
-/// The stored run after scoring, and whether the finish dialogue is waiting.
-final class DayResolution {
-  const DayResolution({required this.run, required this.awaitingChoice});
-
-  final Run run;
-  final bool awaitingChoice;
-}
-
-/// The answer to the finish dialogue.
-enum ContinuationChoice { finish, keepActive }
-
 /// Scores [run] through the last ended local day.
 ///
 /// [now] supplies the calendar day from its year, month, and day. It is not
 /// converted to UTC before that. An ended run, or a run with no [definition],
-/// is returned as it was saved.
-DayResolution resolveDay({
+/// is returned as it was saved. A met goal ends as a success. A run already
+/// marked succeeded, from an older keep-going save, is closed the same way.
+Run resolveDay({
   required Run run,
   required Definition? definition,
   required List<CheckIn> checkIns,
   required DateTime now,
   Weekday weekStartsOn = Weekday.monday,
 }) {
-  if (run.status == RunStatus.ended || definition == null) {
-    return DayResolution(run: run, awaitingChoice: false);
-  }
+  if (run.status == RunStatus.ended || definition == null) return run;
 
   final today = _calendarDay(now);
   final goal = run.plannedEndDate ?? definition.endDate;
   if (run.outcome == RunOutcome.succeeded) {
-    return _resolveExtension(
-      run: run,
-      goal: goal,
-      today: today,
-      now: now,
-      schedule: definition.schedule,
-      checkIns: checkIns,
-      weekStartsOn: weekStartsOn,
-    );
+    return _closeOnGoal(run: run, goal: goal, now: now);
   }
   if (goal == null) {
     return _resolveOpen(
@@ -63,54 +43,11 @@ DayResolution resolveDay({
   );
 }
 
-/// Applies [choice] when the goal is waiting. Otherwise returns [run].
-Run applyContinuation({
-  required Run run,
-  required Definition? definition,
-  required List<CheckIn> checkIns,
-  required DateTime now,
-  required ContinuationChoice choice,
-  Weekday weekStartsOn = Weekday.monday,
-}) {
-  final resolution = resolveDay(
-    run: run,
-    definition: definition,
-    checkIns: checkIns,
-    now: now,
-    weekStartsOn: weekStartsOn,
-  );
-  if (!resolution.awaitingChoice) return run;
-
-  final scored = resolution.run;
-  final goal = scored.plannedEndDate;
-  final endedOn = goal != null && !goal.isBefore(scored.startDate)
-      ? goal
-      : scored.startDate;
-  return switch (choice) {
-    ContinuationChoice.finish => scored.withScore(
-      updatedAt: now,
-      plannedEndDate: goal,
-      extensionCount: scored.extensionCount,
-      status: RunStatus.ended,
-      outcome: RunOutcome.succeeded,
-      endedAt: now,
-      endedOn: endedOn,
-    ),
-    ContinuationChoice.keepActive => scored.withScore(
-      updatedAt: now,
-      plannedEndDate: goal,
-      extensionCount: scored.extensionCount,
-      status: RunStatus.active,
-      outcome: RunOutcome.succeeded,
-    ),
-  };
-}
-
 /// Ends a finite [run] as a success when every required check-in is logged.
 ///
-/// Returns null for an open run, a run already kept going, an ended run, or a
-/// goal that still has a check-in left. A weekly quota can be full before the
-/// goal's last calendar day; the run then ends on today.
+/// Returns null for an open run, a run already marked succeeded, an ended
+/// run, or a goal that still has a check-in left. A weekly quota can be full
+/// before the goal's last calendar day; the run then ends on today.
 Run? finishCompletedGoal({
   required Run run,
   required Definition? definition,
@@ -141,7 +78,6 @@ Run? finishCompletedGoal({
   return run.withScore(
     updatedAt: now,
     plannedEndDate: goal,
-    extensionCount: run.extensionCount,
     status: RunStatus.ended,
     outcome: RunOutcome.succeeded,
     endedAt: now,
@@ -151,12 +87,11 @@ Run? finishCompletedGoal({
 
 /// Ends [run] early because the person stopped it.
 ///
-/// Days already over are scored first, so an earlier miss or a waiting goal
+/// Days already over are scored first, so an earlier miss or a met goal
 /// decides the ending. Otherwise the run ends on the local today, or on its
-/// start date when today is before it: an open run as [RunOutcome.endedOpen],
-/// a finite run as [RunOutcome.failed], and an extendable run as
-/// [RunOutcome.succeeded] with its extension count. An ended run is returned
-/// as it was saved.
+/// start date when today is before it: an open run as [RunOutcome.endedOpen]
+/// and a finite run as [RunOutcome.failed]. An ended run is returned as it
+/// was saved.
 Run stopRun({
   required Run run,
   required Definition definition,
@@ -166,43 +101,48 @@ Run stopRun({
 }) {
   if (run.status == RunStatus.ended) return run;
 
-  final resolution = resolveDay(
+  final scored = resolveDay(
     run: run,
     definition: definition,
     checkIns: checkIns,
     now: now,
     weekStartsOn: weekStartsOn,
   );
-  final scored = resolution.run;
   if (scored.status == RunStatus.ended) return scored;
-  if (resolution.awaitingChoice) {
-    return applyContinuation(
-      run: run,
-      definition: definition,
-      checkIns: checkIns,
-      now: now,
-      choice: ContinuationChoice.finish,
-      weekStartsOn: weekStartsOn,
-    );
-  }
 
   final today = _calendarDay(now);
   return scored.withScore(
     updatedAt: now,
     plannedEndDate: scored.plannedEndDate ?? definition.endDate,
-    extensionCount: scored.extensionCount,
     status: RunStatus.ended,
     outcome: switch (runKind(scored, definition)) {
       RunKind.open => RunOutcome.endedOpen,
       RunKind.finite => RunOutcome.failed,
-      RunKind.extendable => RunOutcome.succeeded,
     },
     endedAt: now,
     endedOn: today.isBefore(scored.startDate) ? scored.startDate : today,
   );
 }
 
-DayResolution _resolveOpen({
+Run _closeOnGoal({
+  required Run run,
+  required DateTime? goal,
+  required DateTime now,
+}) {
+  final endedOn = goal != null && !goal.isBefore(run.startDate)
+      ? goal
+      : run.startDate;
+  return run.withScore(
+    updatedAt: now,
+    plannedEndDate: goal,
+    status: RunStatus.ended,
+    outcome: RunOutcome.succeeded,
+    endedAt: now,
+    endedOn: endedOn,
+  );
+}
+
+Run _resolveOpen({
   required Run run,
   required DateTime today,
   required DateTime now,
@@ -219,20 +159,17 @@ DayResolution _resolveOpen({
     runId: run.id,
     weekStartsOn: weekStartsOn,
   );
-  if (miss == null) return DayResolution(run: run, awaitingChoice: false);
-  return DayResolution(
-    run: run.withScore(
-      updatedAt: now,
-      status: RunStatus.ended,
-      outcome: RunOutcome.endedOpen,
-      endedAt: now,
-      endedOn: miss,
-    ),
-    awaitingChoice: false,
+  if (miss == null) return run;
+  return run.withScore(
+    updatedAt: now,
+    status: RunStatus.ended,
+    outcome: RunOutcome.endedOpen,
+    endedAt: now,
+    endedOn: miss,
   );
 }
 
-DayResolution _resolveGoal({
+Run _resolveGoal({
   required Run run,
   required DateTime goal,
   required DateTime today,
@@ -251,17 +188,13 @@ DayResolution _resolveGoal({
     weekStartsOn: weekStartsOn,
   );
   if (miss != null) {
-    return DayResolution(
-      run: run.withScore(
-        updatedAt: now,
-        plannedEndDate: goal,
-        extensionCount: run.extensionCount,
-        status: RunStatus.ended,
-        outcome: RunOutcome.failed,
-        endedAt: now,
-        endedOn: miss,
-      ),
-      awaitingChoice: false,
+    return run.withScore(
+      updatedAt: now,
+      plannedEndDate: goal,
+      status: RunStatus.ended,
+      outcome: RunOutcome.failed,
+      endedAt: now,
+      endedOn: miss,
     );
   }
 
@@ -276,87 +209,11 @@ DayResolution _resolveGoal({
             runId: run.id,
             weekStartsOn: weekStartsOn,
           ));
-  return DayResolution(
-    run: run.withScore(
-      updatedAt: now,
-      plannedEndDate: goal,
-      extensionCount: run.extensionCount,
-      status: RunStatus.active,
-    ),
-    awaitingChoice: met,
-  );
-}
-
-DayResolution _resolveExtension({
-  required Run run,
-  required DateTime? goal,
-  required DateTime today,
-  required DateTime now,
-  required Schedule schedule,
-  required List<CheckIn> checkIns,
-  required Weekday weekStartsOn,
-}) {
-  if (goal == null || goal.isBefore(run.startDate)) {
-    return DayResolution(run: run, awaitingChoice: false);
-  }
-
-  final length = goal.difference(run.startDate).inDays + 1;
-  var completed = 0;
-  var copy = 1;
-  while (true) {
-    final copyStart = _addDays(goal, (copy - 1) * length + 1);
-    final copyEnd = _addDays(goal, copy * length);
-    if (copyStart.isAfter(today)) break;
-
-    final miss = _earliestMiss(
-      intervalStart: copyStart,
-      intervalEnd: copyEnd,
-      today: today,
-      schedule: schedule,
-      checkIns: checkIns,
-      runId: run.id,
-      weekStartsOn: weekStartsOn,
-    );
-    if (miss != null) {
-      return DayResolution(
-        run: run.withScore(
-          updatedAt: now,
-          plannedEndDate: goal,
-          extensionCount: completed,
-          status: RunStatus.ended,
-          outcome: RunOutcome.succeeded,
-          endedAt: now,
-          endedOn: miss,
-        ),
-        awaitingChoice: false,
-      );
-    }
-
-    final reached = !today.isBefore(copyEnd);
-    final met =
-        reached &&
-        _requirementsMet(
-          intervalStart: copyStart,
-          intervalEnd: copyEnd,
-          schedule: schedule,
-          checkIns: checkIns,
-          runId: run.id,
-          weekStartsOn: weekStartsOn,
-        );
-    if (!met) break;
-    completed = copy;
-    copy += 1;
-  }
-
-  return DayResolution(
-    run: run.withScore(
-      updatedAt: now,
-      plannedEndDate: goal,
-      extensionCount: completed,
-      status: RunStatus.active,
-      outcome: RunOutcome.succeeded,
-    ),
-    awaitingChoice: false,
+  if (met) return _closeOnGoal(run: run, goal: goal, now: now);
+  return run.withScore(
+    updatedAt: now,
+    plannedEndDate: goal,
+    status: RunStatus.active,
   );
 }
 

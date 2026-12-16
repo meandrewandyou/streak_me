@@ -18,6 +18,8 @@ Future<void> seedSampleStreaks({
 }) async {
   await _addChartSample(definitions, runs, checkIns);
   await _addFailedSample(definitions, runs);
+  await _addMissedCheckInSample(definitions, runs);
+  await _addOneCheckInSample(definitions, runs);
   await _addPhotoSample(definitions, runs, checkIns, supportDirectory);
   await _removeRingSamples(definitions, runs, checkIns);
 }
@@ -168,6 +170,90 @@ Future<void> _addFailedSample(
   });
   await definitions.save([...storedDefinitions, created.definition]);
   await runs.save([...(await runs.load()), run]);
+}
+
+/// A one-day streak that missed its only check-in, so History shows a miss.
+///
+/// Written once, and left alone when it is already stored.
+Future<void> _addMissedCheckInSample(
+  DefinitionStore definitions,
+  RunStore runs,
+) async {
+  const definitionId = 'missed-check-in-definition';
+  final storedDefinitions = await definitions.load();
+  if (storedDefinitions.any((definition) => definition.id == definitionId)) {
+    return;
+  }
+
+  final now = DateTime.now();
+  final yesterday = DateTime.utc(now.year, now.month, now.day - 1);
+  final created = Definition.create(
+    name: 'Missed check-in',
+    schedule: const DailySchedule(1),
+    endDate: yesterday,
+    now: () => yesterday,
+    newId: () => definitionId,
+  );
+  if (created is! DefinitionCreated) return;
+
+  const runId = 'missed-check-in-run';
+  final started = Run.start(
+    definitionId: definitionId,
+    startDate: yesterday,
+    existing: const [],
+    now: () => yesterday,
+    newId: () => runId,
+  );
+  if (started is! RunStarted) return;
+  final run = started.run.withScore(
+    updatedAt: yesterday,
+    plannedEndDate: yesterday,
+    status: RunStatus.ended,
+    outcome: RunOutcome.failed,
+    endedAt: yesterday,
+    endedOn: yesterday,
+  );
+
+  await definitions.save([...storedDefinitions, created.definition]);
+  await runs.save([...(await runs.load()), run]);
+}
+
+/// An active one-day streak with its single check-in still to log.
+///
+/// Checking in finishes it and sends it to History. Written once, and left
+/// alone when it is already stored.
+Future<void> _addOneCheckInSample(
+  DefinitionStore definitions,
+  RunStore runs,
+) async {
+  const definitionId = 'one-check-in-definition';
+  final storedDefinitions = await definitions.load();
+  if (storedDefinitions.any((definition) => definition.id == definitionId)) {
+    return;
+  }
+
+  final now = DateTime.now();
+  final today = DateTime.utc(now.year, now.month, now.day);
+  final created = Definition.create(
+    name: 'One check-in',
+    schedule: const DailySchedule(1),
+    endDate: today,
+    now: () => today,
+    newId: () => definitionId,
+  );
+  if (created is! DefinitionCreated) return;
+
+  final started = Run.start(
+    definitionId: definitionId,
+    startDate: today,
+    existing: await runs.load(),
+    now: () => today,
+    newId: () => 'one-check-in-run',
+  );
+  if (started is! RunStarted) return;
+
+  await definitions.save([...storedDefinitions, created.definition]);
+  await runs.save([...(await runs.load()), started.run]);
 }
 
 /// An active streak with one pictured check-in on each of the last seven

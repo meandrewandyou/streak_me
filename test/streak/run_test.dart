@@ -94,13 +94,9 @@ void main() {
       expect(again.outcome, isNull);
     });
 
-    test('a continued run still blocks another start', () {
+    test('a succeeded active run still blocks another start', () {
       final continued = Run.fromJson(
-        _json(
-          outcome: 'succeeded',
-          plannedEndDate: '2026-11-30',
-          extensionCount: 1,
-        ),
+        _json(outcome: 'succeeded', plannedEndDate: '2026-11-30'),
       );
       final again = Run.start(
         definitionId: 'read',
@@ -229,7 +225,6 @@ void main() {
       expect(run.startDate, DateTime.utc(2026, 11, 27));
       expect(run.status, RunStatus.active);
       expect(run.outcome, isNull);
-      expect(run.extensionCount, 0);
       expect(run.plannedEndDate, isNull);
       expect(run.endedAt, isNull);
       expect(run.endedOn, isNull);
@@ -252,13 +247,12 @@ void main() {
         expect(run.endedOn, DateTime.utc(2026, 11, 27));
         expect(run.endedAt, DateTime.utc(2026, 11, 28));
         expect(run.plannedEndDate, DateTime.utc(2026, 12, 31));
-        expect(run.extensionCount, 0);
         expect(run.toJson().containsKey('extensionCount'), isFalse);
         expect(Run.fromJson(run.toJson()), run);
       },
     );
 
-    test('reloads a continued run without an ended day', () {
+    test('an older extension count is ignored', () {
       final run = Run.fromJson(
         _json(
           outcome: 'succeeded',
@@ -269,12 +263,11 @@ void main() {
 
       expect(run.status, RunStatus.active);
       expect(run.outcome, RunOutcome.succeeded);
-      expect(run.extensionCount, 2);
       expect(run.endedAt, isNull);
       expect(run.endedOn, isNull);
       final json = run.toJson();
       expect(json['outcome'], 'succeeded');
-      expect(json['extensionCount'], 2);
+      expect(json.containsKey('extensionCount'), isFalse);
       expect(json.containsKey('endedAt'), isFalse);
       expect(json.containsKey('endedOn'), isFalse);
       expect(Run.fromJson(json), run);
@@ -291,8 +284,6 @@ void main() {
         _ended()..remove('endedOn'),
         _json(status: 'paused'),
         _json(outcome: 'habit'),
-        _json(extensionCount: -1),
-        _json(extensionCount: 1.5),
         _json(plannedEndDate: '2026-02-31'),
         _ended(endedOn: 'yesterday'),
         <String, Object?>{'id': 'stored', 'status': 'ended'},
@@ -323,15 +314,15 @@ void main() {
       expect(runKind(run, _definition()), RunKind.finite);
     });
 
-    test('is extendable once the run is kept active', () {
+    test('a succeeded run with an end date is finite', () {
       final run = Run.fromJson(
         _json(plannedEndDate: '2026-12-31', outcome: 'succeeded'),
       );
 
-      expect(runKind(run, _definition(endDate: _goal)), RunKind.extendable);
+      expect(runKind(run, _definition(endDate: _goal)), RunKind.finite);
     });
 
-    test('an open run is not extendable without that outcome', () {
+    test('an ended open run stays open', () {
       final ended = Run.fromJson(_ended());
 
       expect(runKind(ended, _definition()), RunKind.open);

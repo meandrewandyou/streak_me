@@ -16,7 +16,6 @@ import 'package:streak_me/home/outcome_mark.dart';
 import 'package:streak_me/home/progress_thumbs.dart';
 import 'package:streak_me/home/tab_pill.dart';
 import 'package:streak_me/home/today_ring.dart';
-import 'package:streak_me/run/finish_dialogue.dart';
 import 'package:streak_me/run/start_run_form.dart';
 import 'package:streak_me/run/stop_dialogue.dart';
 import 'package:streak_me/settings/preferences_dialogue.dart';
@@ -90,7 +89,6 @@ class _StreakHomeState extends State<StreakHome>
   List<CheckIn> _checkIns = const [];
   String? _saveError;
   Timer? _midnightTimer;
-  bool _showingFinish = false;
   String? _openRunId;
   String? _openFinishedRunId;
   Settings? _settings;
@@ -569,7 +567,7 @@ class _StreakHomeState extends State<StreakHome>
           checkIns: checkIns,
           now: now,
           weekStartsOn: _weekStartsOn(),
-        ).run,
+        ),
     ];
     if (!_sameRuns(runs, resolved)) {
       try {
@@ -609,7 +607,6 @@ class _StreakHomeState extends State<StreakHome>
     });
     await _refreshStoredPermission();
     _scheduleMidnight();
-    _scheduleFinish();
     _scheduleFirstPreferences();
     await _deliverNotifications();
   }
@@ -733,50 +730,6 @@ class _StreakHomeState extends State<StreakHome>
       if (!mounted || _load != _HomeLoad.ready) return;
       _applyResolution(_definitions, _runs, _checkIns);
     });
-  }
-
-  void _scheduleFinish() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _offerFinish();
-    });
-  }
-
-  Future<void> _offerFinish() async {
-    if (!mounted || _showingFinish || _saveError != null) return;
-    final now = _now();
-    Run? waiting;
-    for (final run in _runs) {
-      final resolution = resolveDay(
-        run: run,
-        definition: _definitionIn(_definitions, run),
-        checkIns: _checkIns,
-        now: now,
-        weekStartsOn: _weekStartsOn(),
-      );
-      if (!resolution.awaitingChoice) continue;
-      waiting = resolution.run;
-      break;
-    }
-    if (waiting == null) return;
-    final definition = _definitionIn(_definitions, waiting);
-    if (definition == null) return;
-    final run = waiting;
-    _showingFinish = true;
-    final saved = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => FinishDialogue(
-        definition: definition,
-        run: run,
-        runs: _runs,
-        checkIns: _checkIns,
-        saveRuns: widget.saveRuns,
-        now: _now,
-        weekStartsOn: _weekStartsOn(),
-      ),
-    );
-    _showingFinish = false;
-    if (saved == true && mounted) await _reload();
   }
 
   Definition? _definitionFor(Run run) {
@@ -1018,11 +971,7 @@ class _StreakHomeState extends State<StreakHome>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _nameRow(
-                      definition.name,
-                      _badgeCount(definition.id, _runs),
-                      text.titleMedium,
-                    ),
+                    _nameRow(definition.name, text.titleMedium),
                     const SizedBox(height: 2),
                     Text(
                       describeSchedule(definition.schedule),
@@ -1049,7 +998,7 @@ class _StreakHomeState extends State<StreakHome>
           const SizedBox(height: 14),
           Padding(
             padding: const EdgeInsets.only(right: 10),
-            child: StatRow(stats: statsFor(definition, _runs, _today())),
+            child: StatRow(stats: statsFor(definition, _runs)),
           ),
           const SizedBox(height: 14),
           Padding(
@@ -1164,11 +1113,7 @@ class _StreakHomeState extends State<StreakHome>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _nameRow(
-                      definition.name,
-                      _badgeCount(definition.id, _runs),
-                      text.titleMedium,
-                    ),
+                    _nameRow(definition.name, text.titleMedium),
                     const SizedBox(height: 2),
                     Text(
                       cardSchedule(definition.schedule),
@@ -1242,7 +1187,6 @@ class _StreakHomeState extends State<StreakHome>
     final length = weekly
         ? elapsedWeekCount(run.startDate, goal, _weekStartsOn())
         : inclusiveDayCount(run.startDate, goal);
-    if (current > length) return '$noun $current · Goal reached';
     return '$noun $current of $length';
   }
 
@@ -1258,7 +1202,6 @@ class _StreakHomeState extends State<StreakHome>
       onClose: () => setState(() => _openRunId = null),
       definition: definition,
       run: run,
-      copies: run.extensionCount,
       days: days,
       goal: goal,
       checkIns: checkIns,
@@ -1276,7 +1219,6 @@ class _StreakHomeState extends State<StreakHome>
     required VoidCallback onClose,
     required Definition definition,
     required Run run,
-    required int copies,
     required int days,
     required DateTime? goal,
     required List<CheckIn> checkIns,
@@ -1314,7 +1256,7 @@ class _StreakHomeState extends State<StreakHome>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _nameRow(definition.name, copies, text.headlineSmall),
+              _nameRow(definition.name, text.headlineSmall),
               const SizedBox(height: 4),
               Text(
                 describeSchedule(definition.schedule),
@@ -1436,20 +1378,17 @@ class _StreakHomeState extends State<StreakHome>
 
   Widget _stopButton(Definition definition, Run run) {
     final palette = StreakPalette.of(context);
-    final kind = runKind(run, definition);
-    final extendable = kind == RunKind.extendable;
+    final finite = runKind(run, definition) == RunKind.finite;
     return IconButton(
       key: ValueKey('stop-${run.id}'),
-      tooltip: extendable ? 'Finish' : 'Stop',
+      tooltip: 'Stop',
       onPressed: () => _openStop(definition, run),
       style: IconButton.styleFrom(
         fixedSize: const Size.square(48),
-        foregroundColor: kind == RunKind.finite
-            ? palette.dangerInk
-            : palette.ink,
+        foregroundColor: finite ? palette.dangerInk : palette.ink,
         side: BorderSide(color: palette.muted.withValues(alpha: 0.35)),
       ),
-      icon: Icon(extendable ? Icons.flag_rounded : Icons.stop_rounded),
+      icon: const Icon(Icons.stop_rounded),
     );
   }
 
@@ -1533,11 +1472,7 @@ class _StreakHomeState extends State<StreakHome>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _nameRow(
-                  definition.name,
-                  _finishedCopies(run),
-                  text.titleMedium,
-                ),
+                _nameRow(definition.name, text.titleMedium),
                 const SizedBox(height: 2),
                 Text(
                   _formatRange(run.startDate, run.endedOn!),
@@ -1569,7 +1504,6 @@ class _StreakHomeState extends State<StreakHome>
       onClose: () => setState(() => _openFinishedRunId = null),
       definition: definition,
       run: run,
-      copies: _finishedCopies(run),
       days: endedOn == null ? 0 : inclusiveDayCount(run.startDate, endedOn),
       goal: goal,
       checkIns: checkIns,
@@ -1582,13 +1516,6 @@ class _StreakHomeState extends State<StreakHome>
         if (endedOn != null) ('Ended', formatDate(endedOn)),
       ],
     );
-  }
-
-  int _finishedCopies(Run run) {
-    if (run.outcome == RunOutcome.succeeded && run.extensionCount >= 1) {
-      return run.extensionCount;
-    }
-    return 0;
   }
 
   GlassTint _outcomeTint(Run run) => switch (run.outcome) {
@@ -1761,7 +1688,6 @@ String _kindWord(RunKind kind) {
   return switch (kind) {
     RunKind.open => 'Open-ended',
     RunKind.finite => 'Fixed goal',
-    RunKind.extendable => 'Past the goal',
   };
 }
 
@@ -1772,43 +1698,8 @@ String _checkInValue(CheckIn checkIn, String? valueName) {
   return '$value $valueName';
 }
 
-int _badgeCount(String definitionId, List<Run> runs) {
-  var greatest = 0;
-  for (final run in runs) {
-    if (run.definitionId != definitionId) continue;
-    if (run.extensionCount > greatest) greatest = run.extensionCount;
-  }
-  return greatest;
-}
-
-Widget _nameRow(String name, int copies, [TextStyle? style]) {
-  return Row(
-    children: [
-      Flexible(
-        child: Text(
-          name,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: style,
-        ),
-      ),
-      if (copies >= 1)
-        Padding(
-          padding: const EdgeInsets.only(left: 8),
-          child: Tooltip(
-            message: copies == 1
-                ? 'Goal completed 1 extra time'
-                : 'Goal completed $copies extra times',
-            triggerMode: TooltipTriggerMode.tap,
-            child: StatusPill(
-              label: '+$copies',
-              tone: GlassTint.success,
-              dense: true,
-            ),
-          ),
-        ),
-    ],
-  );
+Widget _nameRow(String name, TextStyle? style) {
+  return Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
 }
 
 /// "Mar 2 – Mar 4, 2026", with both years only when they differ.

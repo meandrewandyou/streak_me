@@ -9,7 +9,7 @@ import 'package:streak_me/streak/run.dart';
 import 'package:streak_me/streak/run_store.dart';
 
 void main() {
-  test('seeding keeps Reading once and drops the ring samples', () async {
+  test('seeding keeps the samples once and drops the ring samples', () async {
     final directory = Directory('build/sample-streaks');
     if (directory.existsSync()) directory.deleteSync(recursive: true);
     directory.createSync(recursive: true);
@@ -57,6 +57,24 @@ void main() {
       loaded.where((definition) => definition.name == 'Reading'),
       hasLength(1),
     );
+    final missed = loaded.singleWhere(
+      (definition) => definition.name == 'Missed check-in',
+    );
+    final one = loaded.singleWhere(
+      (definition) => definition.name == 'One check-in',
+    );
+    expect(missed.schedule, const DailySchedule(1));
+    expect(one.schedule, const DailySchedule(1));
+    expect(one.endDate, isNotNull);
+    final storedRuns = await runs.load();
+    final missedRun = storedRuns.singleWhere(
+      (run) => run.definitionId == missed.id,
+    );
+    final oneRun = storedRuns.singleWhere((run) => run.definitionId == one.id);
+    expect(missedRun.status, RunStatus.ended);
+    expect(missedRun.outcome, RunOutcome.failed);
+    expect(oneRun.status, RunStatus.active);
+    expect(oneRun.startDate, one.endDate);
     expect(
       loaded.where((definition) => definition.id == 'ring-daily-empty'),
       isEmpty,

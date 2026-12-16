@@ -56,9 +56,6 @@ final class RunProgress {
 }
 
 /// The active-list ring for [run] on the local calendar [today].
-///
-/// A run kept going after its goal uses the next copy of that same length.
-/// Until that choice is saved, the original goal stays on screen.
 RunProgress runProgress({
   required Run run,
   required Definition definition,
@@ -67,7 +64,7 @@ RunProgress runProgress({
   Weekday weekStartsOn = Weekday.monday,
 }) {
   final day = _day(today);
-  final window = _window(run, definition, day);
+  final window = _window(run, definition);
   final counts = _counts(checkIns, run.id);
   return switch (definition.schedule) {
     DailySchedule(:final dailyCount) => _daily(
@@ -328,24 +325,15 @@ int? _requiredOn(WeeklySpecificDaysSchedule schedule, DateTime day) {
   return null;
 }
 
-/// The goal on screen. A saved success past the end date moves to the next
-/// copy. A goal that is still waiting keeps the original dates.
-_Window _window(Run run, Definition definition, DateTime today) {
+/// The goal on screen. An open run has no end. A goal before the start is
+/// treated as open.
+_Window _window(Run run, Definition definition) {
   final start = _day(run.startDate);
   final goal = run.plannedEndDate ?? definition.endDate;
   if (goal == null) return _Window(start, null);
   final end = _day(goal);
   if (end.isBefore(start)) return _Window(start, null);
-  final extending = run.outcome == RunOutcome.succeeded && today.isAfter(end);
-  if (!extending) return _Window(start, end);
-
-  final length = _inclusive(start, end);
-  final daysAfter = today.difference(end).inDays;
-  final copy = ((daysAfter - 1) ~/ length) + 1;
-  return _Window(
-    _addDays(end, (copy - 1) * length + 1),
-    _addDays(end, copy * length),
-  );
+  return _Window(start, end);
 }
 
 Map<DateTime, int> _counts(List<CheckIn> checkIns, String runId) {

@@ -77,7 +77,7 @@ void main() {
     expect(documents[0]['endedOn'], '2026-11-27');
     expect(documents[0]['endedAt'], '2026-11-28T00:00:00.000Z');
     expect((documents[0] as Map).containsKey('extensionCount'), isFalse);
-    expect(documents[1]['extensionCount'], 1);
+    expect((documents[1] as Map).containsKey('extensionCount'), isFalse);
     expect(documents[1]['outcome'], 'succeeded');
     expect((documents[1] as Map).containsKey('endedAt'), isFalse);
     expect(await store.load(), [ended, continued]);
