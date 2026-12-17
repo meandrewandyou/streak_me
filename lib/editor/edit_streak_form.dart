@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:streak_me/streak/definition.dart';
+import 'package:streak_me/streak/run.dart';
 import 'package:streak_me/theme.dart';
 import 'package:streak_me/ui/calendar_text.dart';
 import 'package:streak_me/ui/streak_copy.dart';
@@ -9,6 +10,7 @@ import 'package:streak_me/widgets/error_text.dart';
 import 'package:streak_me/widgets/fact_rows.dart';
 import 'package:streak_me/widgets/field_label.dart';
 import 'package:streak_me/widgets/glass_page.dart';
+import 'package:streak_me/widgets/reminder_field.dart';
 import 'package:streak_me/widgets/weekday_picker.dart';
 
 class EditStreakForm extends StatefulWidget {
@@ -17,12 +19,20 @@ class EditStreakForm extends StatefulWidget {
     required this.definition,
     required this.existing,
     required this.saveDefinitions,
+    required this.activeRun,
+    required this.runs,
+    required this.saveRuns,
+    required this.now,
     required this.scheduleLocked,
   });
 
   final Definition definition;
   final List<Definition> existing;
   final Future<void> Function(List<Definition> definitions) saveDefinitions;
+  final Run? activeRun;
+  final List<Run> runs;
+  final Future<void> Function(List<Run> runs) saveRuns;
+  final DateTime Function() now;
 
   /// Day resolution scores a run against the current schedule from its start
   /// date, so a schedule change during a run would rescore days already passed.
@@ -35,6 +45,9 @@ class EditStreakForm extends StatefulWidget {
 class _EditStreakFormState extends State<EditStreakForm> {
   late final TextEditingController _name;
   late final FocusNode _nameFocus;
+  final _notificationTime = TextEditingController();
+  TimeOfDay? _pickedTime;
+  var _reminderReady = false;
   TextEditingController? _count;
   final _dayCounts = <Weekday, TextEditingController>{};
   final _retiredCounts = <TextEditingController>[];
@@ -69,11 +82,26 @@ class _EditStreakFormState extends State<EditStreakForm> {
     }
   }
 
+  NotificationTime? get _initialReminder =>
+      widget.activeRun?.notificationTime ?? widget.definition.notificationTime;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_reminderReady) return;
+    _reminderReady = true;
+    final time = _initialReminder;
+    if (time == null) return;
+    _pickedTime = TimeOfDay(hour: time.hour, minute: time.minute);
+    _notificationTime.text = formatTime(context, _pickedTime!);
+  }
+
   @override
   void dispose() {
     _name.removeListener(_onNameEdited);
     _name.dispose();
     _nameFocus.dispose();
+    _notificationTime.dispose();
     _count?.dispose();
     for (final controller in _dayCounts.values) {
       controller.dispose();
@@ -139,14 +167,42 @@ class _EditStreakFormState extends State<EditStreakForm> {
     };
   }
 
+  NotificationTime? _chosenReminder() {
+    final picked = _pickedTime;
+    if (picked == null) return null;
+    return NotificationTime(picked.hour, picked.minute);
+  }
+
+  Future<void> _pickNotificationTime() async {
+    if (_saving) return;
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _pickedTime ?? TimeOfDay.now(),
+    );
+    if (!mounted || picked == null) return;
+    setState(() {
+      _pickedTime = picked;
+      _notificationTime.text = formatTime(context, picked);
+    });
+  }
+
+  void _clearReminder() {
+    setState(() {
+      _pickedTime = null;
+      _notificationTime.clear();
+    });
+  }
+
   Future<void> _submit() async {
     if (_saving) return;
 
+    final stamped = widget.now();
     final result = widget.definition.revise(
       name: _name.text,
       schedule: widget.scheduleLocked
           ? widget.definition.schedule
           : _schedule(),
+      now: () => stamped,
     );
     if (result is DefinitionReviseRejected) {
       setState(() {
@@ -163,7 +219,17 @@ class _EditStreakFormState extends State<EditStreakForm> {
     }
 
     final revised = (result as DefinitionRevised).definition;
-    if (identical(revised, widget.definition)) {
+    final chosen = _chosenReminder();
+    final reminderChanged = chosen != _initialReminder;
+    final nextDefinition = reminderChanged
+        ? revised.withReminder(updatedAt: stamped, notificationTime: chosen)
+        : revised;
+    final active = widget.activeRun;
+    final nextRun = reminderChanged && active != null
+        ? active.withReminder(updatedAt: stamped, notificationTime: chosen)
+        : null;
+    final definitionChanged = !identical(nextDefinition, widget.definition);
+    if (!definitionChanged && nextRun == null) {
       if (!mounted) return;
       Navigator.of(context).pop(false);
       return;
@@ -171,10 +237,21 @@ class _EditStreakFormState extends State<EditStreakForm> {
 
     setState(() => _saving = true);
     try {
-      await widget.saveDefinitions([
-        for (final definition in widget.existing)
-          if (definition.id == widget.definition.id) revised else definition,
-      ]);
+      if (definitionChanged) {
+        await widget.saveDefinitions([
+          for (final definition in widget.existing)
+            if (definition.id == widget.definition.id)
+              nextDefinition
+            else
+              definition,
+        ]);
+      }
+      if (nextRun != null) {
+        await widget.saveRuns([
+          for (final run in widget.runs)
+            if (run.id == nextRun.id) nextRun else run,
+        ]);
+      }
     } catch (error, stackTrace) {
       if (mounted) {
         setState(() {
@@ -254,7 +331,6 @@ class _EditStreakFormState extends State<EditStreakForm> {
     final locked = widget.scheduleLocked;
     final showCount = !locked && schedule is! WeeklySpecificDaysSchedule;
     final count = _count;
-    final endDate = definition.endDate;
     final valueName = definition.valueName;
     return GlassPage(
       appBar: AppBar(title: const Text('Edit streak')),
@@ -333,16 +409,19 @@ class _EditStreakFormState extends State<EditStreakForm> {
               ],
             ),
           ),
-          if (endDate != null || valueName != null) ...[
+          const SizedBox(height: 12),
+          GlassCard(
+            child: ReminderField(
+              controller: _notificationTime,
+              onPick: _saving ? null : _pickNotificationTime,
+              onClear: _clearReminder,
+            ),
+          ),
+          if (valueName != null) ...[
             const SizedBox(height: 12),
             GlassCard(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: FactRows(
-                facts: [
-                  if (endDate != null) ('End', sprint),
-                  if (valueName != null) ('Tracks', valueName),
-                ],
-              ),
+              child: FactRows(facts: [('Tracks', valueName)]),
             ),
           ],
           if (_saveError != null) ErrorText(_saveError!),

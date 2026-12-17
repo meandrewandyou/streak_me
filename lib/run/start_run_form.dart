@@ -7,17 +7,22 @@ import 'package:streak_me/ui/streak_copy.dart';
 import 'package:streak_me/widgets/bottom_action.dart';
 import 'package:streak_me/widgets/error_text.dart';
 import 'package:streak_me/widgets/glass_page.dart';
+import 'package:streak_me/widgets/reminder_field.dart';
 import 'package:streak_me/widgets/streak_mark.dart';
 
 class StartRunForm extends StatefulWidget {
   const StartRunForm({
     super.key,
     required this.definition,
+    required this.definitions,
+    required this.saveDefinitions,
     required this.existing,
     required this.saveRuns,
   });
 
   final Definition definition;
+  final List<Definition> definitions;
+  final Future<void> Function(List<Definition> definitions) saveDefinitions;
   final List<Run> existing;
   final Future<void> Function(List<Run> runs) saveRuns;
 
@@ -36,8 +41,20 @@ class _StartRunFormState extends State<StartRunForm> {
   String? _endDateError;
   String? _saveError;
   var _saving = false;
+  var _reminderReady = false;
 
   bool get _asksForEnd => widget.definition.endDate != null;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_reminderReady) return;
+    _reminderReady = true;
+    final time = widget.definition.notificationTime;
+    if (time == null) return;
+    _pickedTime = TimeOfDay(hour: time.hour, minute: time.minute);
+    _notificationTime.text = formatTime(context, _pickedTime!);
+  }
 
   @override
   void dispose() {
@@ -92,6 +109,19 @@ class _StartRunFormState extends State<StartRunForm> {
     });
   }
 
+  NotificationTime? _chosenReminder() {
+    final picked = _pickedTime;
+    if (picked == null) return null;
+    return NotificationTime(picked.hour, picked.minute);
+  }
+
+  void _clearReminder() {
+    setState(() {
+      _pickedTime = null;
+      _notificationTime.clear();
+    });
+  }
+
   Future<void> _pickNotificationTime() async {
     if (_saving) return;
     final picked = await showTimePicker(
@@ -126,12 +156,17 @@ class _StartRunFormState extends State<StartRunForm> {
       return;
     }
 
+    final chosen = _chosenReminder();
+    final nextDefinition = widget.definition.withReminder(
+      updatedAt: DateTime.now().toUtc(),
+      notificationTime: chosen,
+    );
     final result = Run.start(
       definitionId: widget.definition.id,
       startDate: startDate,
       plannedEndDate: _asksForEnd ? endDate : null,
-      notificationHour: _pickedTime?.hour,
-      notificationMinute: _pickedTime?.minute,
+      notificationHour: chosen?.hour,
+      notificationMinute: chosen?.minute,
       existing: widget.existing,
     );
     if (result is! RunStarted) {
@@ -151,6 +186,15 @@ class _StartRunFormState extends State<StartRunForm> {
 
     setState(() => _saving = true);
     try {
+      if (!identical(nextDefinition, widget.definition)) {
+        await widget.saveDefinitions([
+          for (final definition in widget.definitions)
+            if (definition.id == nextDefinition.id)
+              nextDefinition
+            else
+              definition,
+        ]);
+      }
       await widget.saveRuns([...widget.existing, result.run]);
     } catch (error, stackTrace) {
       if (mounted) {
@@ -251,26 +295,10 @@ class _StartRunFormState extends State<StartRunForm> {
                   ),
                 ],
                 const SizedBox(height: 14),
-                TextField(
-                  key: const Key('notificationTime'),
+                ReminderField(
                   controller: _notificationTime,
-                  readOnly: true,
-                  showCursor: false,
-                  enableInteractiveSelection: false,
-                  onTap: _pickNotificationTime,
-                  decoration: InputDecoration(
-                    labelText: 'Reminder (optional)',
-                    hintText: 'No reminder',
-                    prefixIcon: const Icon(Icons.notifications_none_rounded),
-                    helperText:
-                        "A daily nudge so a check-in doesn't slip by. "
-                        'Needs notification access.',
-                    suffixIcon: IconButton(
-                      tooltip: 'Choose notification time',
-                      onPressed: _pickNotificationTime,
-                      icon: const Icon(Icons.schedule_rounded),
-                    ),
-                  ),
+                  onPick: _saving ? null : _pickNotificationTime,
+                  onClear: _clearReminder,
                 ),
               ],
             ),

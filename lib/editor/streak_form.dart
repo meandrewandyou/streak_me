@@ -8,6 +8,7 @@ import 'package:streak_me/widgets/count_editor.dart';
 import 'package:streak_me/widgets/error_text.dart';
 import 'package:streak_me/widgets/field_label.dart';
 import 'package:streak_me/widgets/leave_icon.dart';
+import 'package:streak_me/widgets/reminder_field.dart';
 import 'package:streak_me/widgets/weekday_picker.dart';
 
 enum _Repeat { daily, weekly }
@@ -39,6 +40,7 @@ class _StreakFormState extends State<StreakForm> {
   final _valueName = TextEditingController();
   final _count = TextEditingController(text: '1');
   final _endDate = TextEditingController();
+  final _notificationTime = TextEditingController();
   late final TextEditingController _startDate;
   final _nameFocus = FocusNode();
   final _dayCounts = <Weekday, TextEditingController>{};
@@ -50,6 +52,7 @@ class _StreakFormState extends State<StreakForm> {
   var _seenName = '';
   late DateTime _pickedStartDate;
   DateTime? _pickedEndDate;
+  TimeOfDay? _pickedTime;
   String? _endDateError;
   Definition? _savedDefinition;
   Run? _unsavedRun;
@@ -75,6 +78,7 @@ class _StreakFormState extends State<StreakForm> {
     _valueName.dispose();
     _count.dispose();
     _endDate.dispose();
+    _notificationTime.dispose();
     _startDate.dispose();
     _nameFocus.dispose();
     for (final controller in _dayCounts.values) {
@@ -152,6 +156,32 @@ class _StreakFormState extends State<StreakForm> {
     });
   }
 
+  NotificationTime? _chosenReminder() {
+    final picked = _pickedTime;
+    if (picked == null) return null;
+    return NotificationTime(picked.hour, picked.minute);
+  }
+
+  Future<void> _pickNotificationTime() async {
+    if (_saving) return;
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _pickedTime ?? TimeOfDay.now(),
+    );
+    if (!mounted || picked == null) return;
+    setState(() {
+      _pickedTime = picked;
+      _notificationTime.text = formatTime(context, picked);
+    });
+  }
+
+  void _clearReminder() {
+    setState(() {
+      _pickedTime = null;
+      _notificationTime.clear();
+    });
+  }
+
   void _clearEndDate() {
     setState(() {
       _pickedEndDate = null;
@@ -203,6 +233,7 @@ class _StreakFormState extends State<StreakForm> {
       valueName: _valueName.text,
       schedule: _schedule(),
       endDate: _pickedEndDate,
+      notificationTime: _chosenReminder(),
     );
     final nameError = _errorText(result, DefinitionValidationCode.emptyName);
     final countError = _errorText(
@@ -243,6 +274,8 @@ class _StreakFormState extends State<StreakForm> {
       definitionId: result.definition.id,
       startDate: _pickedStartDate,
       plannedEndDate: _pickedEndDate,
+      notificationHour: _pickedTime?.hour,
+      notificationMinute: _pickedTime?.minute,
       existing: widget.existingRuns,
     );
     if (started is! RunStarted) return;
@@ -558,6 +591,12 @@ class _StreakFormState extends State<StreakForm> {
                   ),
                 ),
               ),
+            ),
+            const SizedBox(height: 14),
+            ReminderField(
+              controller: _notificationTime,
+              onPick: _saving ? null : _pickNotificationTime,
+              onClear: _clearReminder,
             ),
             if (_saveError != null) ErrorText(_saveError!),
           ],

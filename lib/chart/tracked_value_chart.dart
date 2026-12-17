@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:streak_me/check_in/check_in_display.dart';
+import 'package:streak_me/check_in/photo_view.dart';
 import 'package:streak_me/streak/chart_days.dart';
 import 'package:streak_me/streak/check_in.dart';
 import 'package:streak_me/streak/check_in_photo.dart';
@@ -56,14 +57,23 @@ class _TrackedValueChartState extends State<TrackedValueChart> {
     final day = widget.days[index].day;
     final pictures = [
       for (final checkIn in checkInPhotosOnDay(widget.checkIns, day))
-        ?storedCheckInPhoto(
-          checkIn,
-          widget.photoDirectory,
-          width: 88,
-          height: 88,
-          fit: BoxFit.cover,
-          semanticLabel: 'Check-in photo, ${formatDate(day)}',
-        ),
+        if (storedCheckInPhoto(
+              checkIn,
+              widget.photoDirectory,
+              width: 88,
+              height: 88,
+              fit: BoxFit.cover,
+              semanticLabel: 'Check-in photo, ${formatDate(day)}',
+            )
+            case final picture?)
+          (
+            checkIn,
+            CheckInPhotoButton(
+              checkIn: checkIn,
+              photoDirectory: widget.photoDirectory,
+              child: picture,
+            ),
+          ),
     ];
     return Material(
       color: palette.sheetSolid,
@@ -103,8 +113,9 @@ class _TrackedValueChartState extends State<TrackedValueChart> {
                 mainAxisSize: MainAxisSize.min,
                 spacing: 8,
                 children: [
-                  for (final picture in pictures)
+                  for (final (checkIn, picture) in pictures)
                     ClipRRect(
+                      key: ValueKey('chart-photo-${checkIn.id}'),
                       borderRadius: const BorderRadius.all(Radius.circular(10)),
                       child: picture,
                     ),
@@ -151,11 +162,7 @@ class _TrackedValueChartState extends State<TrackedValueChart> {
                   ),
                 ),
                 if (popup != null)
-                  Positioned(
-                    top: 4,
-                    left: _yTickBreadth + 4,
-                    child: IgnorePointer(child: popup),
-                  ),
+                  Positioned(top: 4, left: _yTickBreadth + 4, child: popup),
               ],
             );
           },

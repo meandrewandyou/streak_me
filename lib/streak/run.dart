@@ -1,6 +1,9 @@
 import 'dart:math';
 
 import 'definition.dart';
+import 'notification_time.dart';
+
+export 'notification_time.dart';
 
 /// Outcome stored on a run.
 ///
@@ -172,7 +175,7 @@ final class Run {
       updatedAt: _requiredTimestamp(map['updatedAt'], 'updatedAt'),
       definitionId: _requiredString(map['definitionId'], 'definitionId'),
       startDate: _requiredStartDate(map['startDate']),
-      notificationTime: _readNotificationTime(map['notificationTime']),
+      notificationTime: NotificationTime.read(map['notificationTime']),
       status: status,
       plannedEndDate: plannedEndDate,
       outcome: outcome,
@@ -263,27 +266,30 @@ final class Run {
       endedOn: endedOn,
     );
   }
-}
 
-/// A local hour and minute, from `00:00` through `23:59`.
-final class NotificationTime {
-  const NotificationTime(this.hour, this.minute);
-
-  final int hour;
-  final int minute;
-
-  String toJson() {
-    final hourText = hour.toString().padLeft(2, '0');
-    final minuteText = minute.toString().padLeft(2, '0');
-    return '$hourText:$minuteText';
+  /// Returns this run with [notificationTime] replaced.
+  ///
+  /// When the time already matches, this run is returned and [updatedAt] is
+  /// left as it is.
+  Run withReminder({
+    required DateTime updatedAt,
+    required NotificationTime? notificationTime,
+  }) {
+    if (notificationTime == this.notificationTime) return this;
+    return Run._(
+      id: id,
+      createdAt: createdAt,
+      updatedAt: updatedAt.toUtc(),
+      definitionId: definitionId,
+      startDate: startDate,
+      notificationTime: notificationTime,
+      plannedEndDate: plannedEndDate,
+      status: status,
+      outcome: outcome,
+      endedAt: endedAt,
+      endedOn: endedOn,
+    );
   }
-
-  @override
-  bool operator ==(Object other) =>
-      other is NotificationTime && other.hour == hour && other.minute == minute;
-
-  @override
-  int get hashCode => Object.hash(hour, minute);
 }
 
 sealed class RunStartResult {
@@ -444,21 +450,6 @@ DateTime _calendarDateFromText(String value, String label) {
   return date;
 }
 
-NotificationTime? _readNotificationTime(Object? value) {
-  if (value == null) return null;
-  if (value is! String) {
-    throw const FormatException('notificationTime must be HH:mm');
-  }
-  final match = _timePattern.firstMatch(value);
-  if (match == null) {
-    throw const FormatException('notificationTime must be HH:mm');
-  }
-  return NotificationTime(
-    int.parse(match.group(1)!),
-    int.parse(match.group(2)!),
-  );
-}
-
 DateTime _calendarDate(DateTime value) =>
     DateTime.utc(value.year, value.month, value.day);
 
@@ -479,4 +470,3 @@ String _newRunId() {
 }
 
 final _datePattern = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$');
-final _timePattern = RegExp(r'^([01]\d|2[0-3]):([0-5]\d)$');

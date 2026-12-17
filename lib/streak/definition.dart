@@ -1,5 +1,7 @@
 import 'dart:math';
 
+import 'notification_time.dart';
+
 /// A saved streak definition.
 ///
 /// Build one with [Definition.create]. Read a stored object with
@@ -14,6 +16,7 @@ final class Definition {
     required this.baselineSchedule,
     this.endDate,
     this.valueName,
+    this.notificationTime,
     this.deletedAt,
   });
 
@@ -34,6 +37,10 @@ final class Definition {
   /// number. Set only at creation.
   final String? valueName;
 
+  /// Local time of day for this streak's reminder. Absent when none is set.
+  /// An active run keeps the reminder that is scheduled.
+  final NotificationTime? notificationTime;
+
   /// UTC instant the person deleted this streak. Absent while it is listed.
   /// A deleted definition is kept so its finished runs keep their name.
   final DateTime? deletedAt;
@@ -51,6 +58,7 @@ final class Definition {
     required Schedule schedule,
     DateTime? endDate,
     String? valueName,
+    NotificationTime? notificationTime,
     DateTime Function()? now,
     String Function()? newId,
   }) {
@@ -72,6 +80,7 @@ final class Definition {
         baselineSchedule: schedule,
         endDate: endDate == null ? null : _calendarDate(endDate),
         valueName: _blankToNull(valueName),
+        notificationTime: notificationTime,
       ),
     );
   }
@@ -90,6 +99,7 @@ final class Definition {
           : schedule,
       endDate: _readEndDate(map['endDate']),
       valueName: _readValueName(map['valueName']),
+      notificationTime: NotificationTime.read(map['notificationTime']),
       deletedAt: map.containsKey('deletedAt')
           ? _requiredTimestamp(map['deletedAt'], 'deletedAt')
           : null,
@@ -106,6 +116,8 @@ final class Definition {
       'baselineSchedule': baselineSchedule.toJson(),
       if (endDate != null) 'endDate': _formatDate(endDate!),
       if (valueName != null) 'valueName': valueName,
+      if (notificationTime != null)
+        'notificationTime': notificationTime!.toJson(),
       if (deletedAt != null) 'deletedAt': deletedAt!.toUtc().toIso8601String(),
     };
   }
@@ -119,6 +131,7 @@ final class Definition {
       other.name == name &&
       other.endDate == endDate &&
       other.valueName == valueName &&
+      other.notificationTime == notificationTime &&
       other.deletedAt == deletedAt &&
       other.schedule == schedule &&
       other.baselineSchedule == baselineSchedule;
@@ -131,6 +144,7 @@ final class Definition {
     name,
     endDate,
     valueName,
+    notificationTime,
     deletedAt,
     schedule,
     baselineSchedule,
@@ -175,8 +189,32 @@ final class Definition {
         baselineSchedule: baselineSchedule,
         endDate: endDate,
         valueName: valueName,
+        notificationTime: notificationTime,
         deletedAt: deletedAt,
       ),
+    );
+  }
+
+  /// Returns this definition with [notificationTime] replaced.
+  ///
+  /// When the time already matches, this definition is returned and
+  /// [updatedAt] is left as it is.
+  Definition withReminder({
+    required DateTime updatedAt,
+    required NotificationTime? notificationTime,
+  }) {
+    if (notificationTime == this.notificationTime) return this;
+    return Definition._(
+      id: id,
+      createdAt: createdAt,
+      updatedAt: updatedAt.toUtc(),
+      name: name,
+      schedule: schedule,
+      baselineSchedule: baselineSchedule,
+      endDate: endDate,
+      valueName: valueName,
+      notificationTime: notificationTime,
+      deletedAt: deletedAt,
     );
   }
 
@@ -193,6 +231,7 @@ final class Definition {
       baselineSchedule: baselineSchedule,
       endDate: endDate,
       valueName: valueName,
+      notificationTime: notificationTime,
       deletedAt: stamped,
     );
   }

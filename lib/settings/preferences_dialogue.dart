@@ -9,7 +9,7 @@ import 'package:streak_me/ui/calendar_text.dart';
 import 'package:streak_me/widgets/error_text.dart';
 import 'package:streak_me/widgets/leave_icon.dart';
 
-const _appVersionName = '1.0.0';
+const _appVersionName = '0.01';
 
 class PreferencesDialogue extends StatefulWidget {
   const PreferencesDialogue({

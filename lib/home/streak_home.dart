@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:streak_me/chart/tracked_value_chart.dart';
 import 'package:streak_me/check_in/check_in_display.dart';
 import 'package:streak_me/check_in/log_check_in_form.dart';
+import 'package:streak_me/check_in/photo_view.dart';
 import 'package:streak_me/check_in/progress_reveal.dart';
 import 'package:streak_me/editor/delete_dialogue.dart';
 import 'package:streak_me/editor/edit_streak_form.dart';
@@ -359,6 +360,10 @@ class _StreakHomeState extends State<StreakHome>
           definition: definition,
           existing: _definitions,
           saveDefinitions: widget.saveDefinitions,
+          activeRun: _activeRun(definition.id),
+          runs: _runs,
+          saveRuns: widget.saveRuns,
+          now: _now,
           scheduleLocked: _hasActiveRun(definition.id),
         ),
       ),
@@ -402,6 +407,8 @@ class _StreakHomeState extends State<StreakHome>
       MaterialPageRoute<bool>(
         builder: (context) => StartRunForm(
           definition: definition,
+          definitions: _definitions,
+          saveDefinitions: widget.saveDefinitions,
           existing: _runs,
           saveRuns: widget.saveRuns,
         ),
@@ -544,13 +551,15 @@ class _StreakHomeState extends State<StreakHome>
     return box.localToGlobal(Offset.zero) & box.size;
   }
 
-  bool _hasActiveRun(String definitionId) {
+  bool _hasActiveRun(String definitionId) => _activeRun(definitionId) != null;
+
+  Run? _activeRun(String definitionId) {
     for (final run in _runs) {
       if (run.definitionId == definitionId && run.status == RunStatus.active) {
-        return true;
+        return run;
       }
     }
-    return false;
+    return null;
   }
 
   Future<void> _applyResolution(
@@ -1696,7 +1705,11 @@ class _StreakHomeState extends State<StreakHome>
               padding: const EdgeInsets.only(left: 32, top: 12),
               child: ClipRRect(
                 borderRadius: const BorderRadius.all(Radius.circular(16)),
-                child: picture,
+                child: CheckInPhotoButton(
+                  checkIn: checkIn,
+                  photoDirectory: widget.photoDirectory,
+                  child: picture,
+                ),
               ),
             ),
         ],

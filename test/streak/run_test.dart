@@ -87,6 +87,43 @@ void main() {
       expect(Run.fromJson(run.toJson()), run);
     });
 
+    test('withReminder replaces the time and leaves a matching run', () {
+      final run = _started(
+        Run.start(
+          definitionId: 'read',
+          startDate: DateTime.utc(2026, 11, 27),
+          notificationHour: 9,
+          notificationMinute: 5,
+          existing: const [],
+          now: () => now,
+          newId: () => 'reminded',
+        ),
+      );
+      final later = DateTime.utc(2026, 11, 28, 1);
+
+      final changed = run.withReminder(
+        updatedAt: later,
+        notificationTime: const NotificationTime(18, 30),
+      );
+      expect(changed.notificationTime, const NotificationTime(18, 30));
+      expect(changed.updatedAt, later);
+      expect(changed.id, run.id);
+      expect(
+        changed.withReminder(
+          updatedAt: DateTime.utc(2026, 11, 29),
+          notificationTime: const NotificationTime(18, 30),
+        ),
+        same(changed),
+      );
+
+      final cleared = changed.withReminder(
+        updatedAt: DateTime.utc(2026, 11, 29),
+        notificationTime: null,
+      );
+      expect(cleared.notificationTime, isNull);
+      expect(cleared.toJson().containsKey('notificationTime'), isFalse);
+    });
+
     test('keeps a past or future calendar day', () {
       final past = _started(
         Run.start(

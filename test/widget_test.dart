@@ -994,6 +994,7 @@ void main() {
     expect(runs.single.definitionId, definitions.single.id);
     expect(runs.single.startDate, DateTime.utc(2026, 3, 4));
     expect(runs.single.notificationTime, isNull);
+    expect(definitions.single.notificationTime, isNull);
     expect(find.text('In progress'), findsOneWidget);
     expect(find.text('Start'), findsNothing);
 
@@ -1002,6 +1003,102 @@ void main() {
 
     expect(find.text('Day 1'), findsOneWidget);
   });
+
+  testWidgets('creating a streak stores a reminder', (tester) async {
+    final definitions = <Definition>[];
+    final runs = <Run>[];
+
+    await _pumpWithRuns(
+      tester,
+      definitions: definitions,
+      runs: runs,
+      checkIns: [],
+      now: DateTime.utc(2026, 3, 4, 9),
+    );
+    await tester.pumpAndSettle();
+    await _openNewStreak(tester, 'Read');
+    await _toCreateDates(tester);
+    await tester.ensureVisible(find.byKey(const Key('notificationTime')));
+    await tester.tap(find.byKey(const Key('notificationTime')));
+    await tester.pumpAndSettle();
+    await _pickReminder(tester, hour: 9, minute: 30);
+    await _saveNewStreak(tester);
+
+    expect(runs.single.notificationTime, const NotificationTime(9, 30));
+    expect(definitions.single.notificationTime, const NotificationTime(9, 30));
+  });
+
+  testWidgets('editing a running streak changes its reminder', (tester) async {
+    final definitions = [
+      _made(schedule: const DailySchedule(1)).withReminder(
+        updatedAt: DateTime.utc(2026, 3, 1),
+        notificationTime: const NotificationTime(9, 5),
+      ),
+    ];
+    final runs = [
+      _startedRun(definitions.single.id, DateTime.utc(2026, 3, 2)).withReminder(
+        updatedAt: DateTime.utc(2026, 3, 2),
+        notificationTime: const NotificationTime(9, 5),
+      ),
+    ];
+
+    await _pumpWithRuns(
+      tester,
+      definitions: definitions,
+      runs: runs,
+      checkIns: const [],
+      now: DateTime.utc(2026, 3, 2, 9),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Edit'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('9:05 AM'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('notificationTime')));
+    await tester.tap(find.byKey(const Key('notificationTime')));
+    await tester.pumpAndSettle();
+    await _pickReminder(tester, hour: 6, minute: 30);
+    await tester.tap(find.byKey(const Key('saveStreakEdit')));
+    await tester.pumpAndSettle();
+
+    expect(runs.single.notificationTime, const NotificationTime(6, 30));
+    expect(definitions.single.notificationTime, const NotificationTime(6, 30));
+  });
+
+  testWidgets(
+    'editing a stopped streak keeps the reminder for the next start',
+    (tester) async {
+      final definitions = [
+        _made(schedule: const DailySchedule(1)).withReminder(
+          updatedAt: DateTime.utc(2026, 3, 1),
+          notificationTime: const NotificationTime(9, 5),
+        ),
+      ];
+
+      await _pumpWithRuns(
+        tester,
+        definitions: definitions,
+        runs: [_endedOpenRun(definitions.single.id)],
+        checkIns: const [],
+        now: DateTime.utc(2026, 3, 8, 9),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Edit'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byTooltip('Clear reminder'));
+      await tester.tap(find.byTooltip('Clear reminder'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('saveStreakEdit')));
+      await tester.pumpAndSettle();
+
+      expect(definitions.single.notificationTime, isNull);
+
+      await tester.tap(find.text('Start'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('No reminder'), findsOneWidget);
+    },
+  );
 
   testWidgets('the start form explains that a notification time is optional', (
     tester,
@@ -1665,9 +1762,7 @@ void main() {
     expect(button.onPressed, isNull);
   });
 
-  testWidgets('a finished specific day waits for the next one', (
-    tester,
-  ) async {
+  testWidgets('a finished specific day waits for the next one', (tester) async {
     final definitions = [
       _made(
         schedule: WeeklySpecificDaysSchedule(const [
@@ -2414,6 +2509,114 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a check-in log photo opens full screen', (tester) async {
+    final definition = _made(schedule: const DailySchedule(1));
+    final photos = _freshDir('check-in-photo-open');
+    final pictured = await _photoCheckIn(
+      directory: photos,
+      definitionId: definition.id,
+      runId: 'run-1',
+      day: DateTime.utc(2026, 3, 4),
+      startDate: DateTime.utc(2026, 3, 4),
+      id: 'openphoto',
+      bytes: _tinyJpeg,
+    );
+
+    await _pumpWithRuns(
+      tester,
+      definitions: [definition],
+      runs: [_startedRun(definition.id, DateTime.utc(2026, 3, 4))],
+      checkIns: [pictured],
+      now: DateTime.utc(2026, 3, 4, 9),
+      photoDirectory: photos,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Active'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('details-run-1')));
+    await _settle(tester);
+    await tester.scrollUntilVisible(
+      find.bySemanticsLabel('Check-in photo, Mar 4, 2026'),
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const Key('runDetailList')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.bySemanticsLabel('Check-in photo, Mar 4, 2026'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('checkInPhotoViewer')), findsOneWidget);
+    expect(find.bySemanticsLabel('Check-in photo, Mar 4, 2026'), findsWidgets);
+
+    await tester.tap(find.byKey(const Key('closeCheckInPhoto')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('checkInPhotoViewer')), findsNothing);
+    expect(
+      find.bySemanticsLabel('Check-in photo, Mar 4, 2026'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a chart point photo opens full screen', (tester) async {
+    final definition = _made(
+      schedule: const DailySchedule(1),
+      valueName: 'pages',
+    );
+    final photos = _freshDir('chart-photo-open');
+    final pictured = await _photoCheckIn(
+      directory: photos,
+      definitionId: definition.id,
+      runId: 'run-1',
+      day: DateTime.utc(2026, 3, 4),
+      startDate: DateTime.utc(2026, 3, 4),
+      id: 'chartphoto',
+      bytes: _tinyJpeg,
+      value: 12,
+    );
+
+    await _pumpWithRuns(
+      tester,
+      definitions: [definition],
+      runs: [_startedRun(definition.id, DateTime.utc(2026, 3, 4))],
+      checkIns: [pictured],
+      now: DateTime.utc(2026, 3, 4, 9),
+      photoDirectory: photos,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Active'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('details-run-1')));
+    await _settle(tester);
+
+    final chart = find.byKey(const Key('trackedValueChart'));
+    await tester.ensureVisible(chart);
+    await tester.pumpAndSettle();
+    final line = tester.renderObject<RenderBox>(chart);
+    // The dot sits in the plot, to the right of the value axis.
+    await tester.tapAt(
+      line.localToGlobal(
+        Offset(line.size.width / 2 + 18, line.size.height * 0.2),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final pointPhoto = find.byKey(const ValueKey('chart-photo-chartphoto'));
+    expect(pointPhoto, findsOneWidget);
+    await tester.tap(pointPhoto);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('checkInPhotoViewer')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('closeCheckInPhoto')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('checkInPhotoViewer')), findsNothing);
+  });
+
   testWidgets('a run that ends while open shows the Active list', (
     tester,
   ) async {
@@ -2459,13 +2662,15 @@ CheckIn _loggedCheckIn({
   required DateTime day,
   required DateTime startDate,
   required String id,
+  num? value,
   List<CheckIn> existing = const [],
 }) {
   final result = CheckIn.log(
     runId: runId,
     calendarDay: day,
     startDate: startDate,
-    valueRequired: false,
+    valueRequired: value != null,
+    value: value,
     existing: existing,
     now: () => DateTime.utc(2026, 3, 4),
     newId: () => id,
@@ -2482,6 +2687,7 @@ Future<CheckIn> _photoCheckIn({
   required DateTime startDate,
   required String id,
   required List<int> bytes,
+  num? value,
   List<CheckIn> existing = const [],
 }) async {
   final checkIn = _loggedCheckIn(
@@ -2489,6 +2695,7 @@ Future<CheckIn> _photoCheckIn({
     day: day,
     startDate: startDate,
     id: id,
+    value: value,
     existing: existing,
   );
   final relative = checkInPhotoRelativePath(definitionId, id)!;
@@ -2600,6 +2807,29 @@ Run _endedOpenRun(String definitionId) {
     endedAt: DateTime.utc(2026, 3, 4),
     endedOn: DateTime.utc(2026, 3, 3),
   );
+}
+
+Future<void> _pickReminder(
+  WidgetTester tester, {
+  required int hour,
+  required int minute,
+}) async {
+  final dialog = find.byType(TimePickerDialog);
+  await tester.tap(find.byIcon(Icons.keyboard_outlined));
+  await tester.pumpAndSettle();
+  final inputs = find.descendant(
+    of: dialog,
+    matching: find.byType(TextFormField),
+  );
+  await tester.enterText(inputs.at(0), '$hour');
+  await tester.enterText(inputs.at(1), minute.toString().padLeft(2, '0'));
+  final am = find.descendant(of: dialog, matching: find.text('AM'));
+  if (am.evaluate().isNotEmpty) {
+    await tester.tap(am);
+    await tester.pumpAndSettle();
+  }
+  await tester.tap(find.descendant(of: dialog, matching: find.text('OK')));
+  await tester.pumpAndSettle();
 }
 
 Future<void> _pickDay(WidgetTester tester, int day) async {

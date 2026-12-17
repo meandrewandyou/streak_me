@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:streak_me/dev/sample_streaks.dart';
@@ -42,15 +43,17 @@ Future<void> main() async {
       ),
     );
   }
-  try {
-    await seedSampleStreaks(
-      definitions: definitions,
-      runs: runs,
-      checkIns: checkIns,
-      supportDirectory: directory,
-    );
-  } on FormatException {
-    // A corrupt store is reported by the home screen.
+  if (kDebugMode) {
+    try {
+      await seedSampleStreaks(
+        definitions: definitions,
+        runs: runs,
+        checkIns: checkIns,
+        supportDirectory: directory,
+      );
+    } on FormatException {
+      // A corrupt store is reported by the home screen.
+    }
   }
   runApp(
     StreakApp(

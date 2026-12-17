@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:streak_me/streak/definition.dart';
+import 'package:streak_me/streak/notification_time.dart';
 
 void main() {
   group('Definition.create', () {
@@ -634,6 +635,54 @@ void main() {
 
       expect(_revised(result), same(created));
       expect(created.updatedAt, DateTime.utc(2026, 11, 24, 15, 4, 5));
+    });
+  });
+
+  group('Definition.withReminder', () {
+    test('stores a reminder and drops it again', () {
+      final created = _saved(schedule: const DailySchedule(1));
+      final stamped = DateTime.utc(2026, 12, 2, 8);
+
+      final reminded = created.withReminder(
+        updatedAt: stamped,
+        notificationTime: const NotificationTime(9, 5),
+      );
+
+      expect(reminded.notificationTime, const NotificationTime(9, 5));
+      expect(reminded.updatedAt, stamped);
+      expect(reminded.toJson()['notificationTime'], '09:05');
+      expect(Definition.fromJson(reminded.toJson()), reminded);
+      expect(
+        reminded.withReminder(
+          updatedAt: DateTime.utc(2026, 12, 3),
+          notificationTime: const NotificationTime(9, 5),
+        ),
+        same(reminded),
+      );
+
+      final cleared = reminded.withReminder(
+        updatedAt: DateTime.utc(2026, 12, 4),
+        notificationTime: null,
+      );
+      expect(cleared.notificationTime, isNull);
+      expect(cleared.toJson().containsKey('notificationTime'), isFalse);
+    });
+
+    test('a rename keeps the reminder', () {
+      final created = _saved(schedule: const DailySchedule(1)).withReminder(
+        updatedAt: DateTime.utc(2026, 12, 2),
+        notificationTime: const NotificationTime(18, 0),
+      );
+
+      final renamed = _revised(
+        created.revise(
+          name: 'Read nightly',
+          schedule: const DailySchedule(1),
+          now: () => DateTime.utc(2026, 12, 3),
+        ),
+      );
+
+      expect(renamed.notificationTime, const NotificationTime(18, 0));
     });
   });
 
