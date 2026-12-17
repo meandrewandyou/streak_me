@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="today_widget_description">How many streaks still need a check-in today</string>
+    <!-- Followed by the count, which is drawn bold in the accent color. -->
+    <string name="today_widget_waiting">Streaks awaiting check-in:</string>
+    <string name="today_widget_done">All clear for today. Nice work!</string>
+    <string name="today_widget_none">No streaks for today</string>
+    <!-- The saved plan cannot be read; opening the app writes it again. -->
+    <string name="today_widget_unknown">Check my streaks</string>
+</resources>

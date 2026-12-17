@@ -32,6 +32,7 @@ import 'package:streak_me/streak/resolve_day.dart';
 import 'package:streak_me/streak/run.dart';
 import 'package:streak_me/streak/run_progress.dart';
 import 'package:streak_me/streak/settings.dart';
+import 'package:streak_me/streak/today_widget.dart';
 import 'package:streak_me/streak/streak_stats.dart';
 import 'package:streak_me/theme.dart';
 import 'package:streak_me/ui/calendar_text.dart';
@@ -63,6 +64,7 @@ class StreakHome extends StatefulWidget {
     this.photoDirectory,
     this.pickCheckInPhoto,
     required this.onTheme,
+    this.updateTodayWidget,
   });
 
   final Future<List<Definition>> Function() loadDefinitions;
@@ -78,6 +80,7 @@ class StreakHome extends StatefulWidget {
   final Directory? photoDirectory;
   final PickCheckInPhoto? pickCheckInPhoto;
   final ValueChanged<ThemePreference> onTheme;
+  final UpdateTodayWidget? updateTodayWidget;
 
   @override
   State<StreakHome> createState() => _StreakHomeState();
@@ -150,6 +153,7 @@ class _StreakHomeState extends State<StreakHome>
       _settings = null;
       _settingsMissing = true;
       _settingsUnreadable = false;
+      widget.onTheme(systemThemePreference());
     } on FormatException {
       _settings = null;
       _settingsMissing = false;
@@ -257,6 +261,7 @@ class _StreakHomeState extends State<StreakHome>
     if (!mounted) return;
     setState(() => _settings = next);
     widget.onTheme(next.theme);
+    await _publishTodayWidget();
   }
 
   Future<void> _openPreferences({required bool firstRun}) async {
@@ -294,6 +299,7 @@ class _StreakHomeState extends State<StreakHome>
             now: _now,
             notifications: widget.notifications,
             saveSettings: save,
+            firstTheme: systemThemePreference(),
           ),
         ),
       );
@@ -304,6 +310,7 @@ class _StreakHomeState extends State<StreakHome>
         _settingsUnreadable = false;
       });
       widget.onTheme(saved.theme);
+      await _publishTodayWidget();
       await _syncNotifications();
     } finally {
       _preferencesOpen = false;
@@ -602,6 +609,7 @@ class _StreakHomeState extends State<StreakHome>
         await _refreshStoredPermission();
         _scheduleMidnight();
         _scheduleFirstPreferences();
+        await _publishTodayWidget();
         await _deliverNotifications();
         return;
       }
@@ -618,6 +626,7 @@ class _StreakHomeState extends State<StreakHome>
     await _refreshStoredPermission();
     _scheduleMidnight();
     _scheduleFirstPreferences();
+    await _publishTodayWidget();
     await _deliverNotifications();
   }
 
@@ -655,6 +664,34 @@ class _StreakHomeState extends State<StreakHome>
     if (pending == null || !mounted) return;
     _pendingTap = null;
     await _applyAnswer(pending.actionId, pending.payload);
+  }
+
+  /// Gives the home-screen widget today's count of streaks awaiting a
+  /// check-in. A failure leaves the last count on the widget.
+  Future<void> _publishTodayWidget() async {
+    final update = widget.updateTodayWidget;
+    if (update == null || !mounted || _load != _HomeLoad.ready) return;
+    try {
+      await update(
+        todayWidgetPlan(
+          definitions: _definitions,
+          runs: _runs,
+          checkIns: _checkIns,
+          today: _today(),
+          weekStartsOn: _weekStartsOn(),
+        ),
+        _settings?.theme ?? systemThemePreference(),
+      );
+    } catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'streak home',
+          context: ErrorDescription('while updating the home-screen widget'),
+        ),
+      );
+    }
   }
 
   Future<void> _syncNotifications() async {

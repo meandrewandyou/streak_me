@@ -159,6 +159,15 @@ void main() {
     expect(settings.theme, ThemePreference.light);
   });
 
+  test('an initial record can start dark', () {
+    final settings = Settings.initial(
+      now: () => DateTime.utc(2026, 12, 7),
+      theme: ThemePreference.dark,
+    );
+
+    expect(settings.theme, ThemePreference.dark);
+  });
+
   test('rejects a week start or permission outside the allowed names', () {
     const base = {
       'id': 'abc123abc123abc123abc123abc123ab',

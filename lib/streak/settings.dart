@@ -6,7 +6,8 @@ import 'run.dart';
 /// Whether the system currently allows notifications.
 enum NotificationPermission { granted, denied }
 
-/// Light or dark glass. There is no system value.
+/// Light or dark glass. There is no system value: a new install takes the
+/// system brightness once, and the choice is stored from then on.
 enum ThemePreference { light, dark }
 
 /// The one settings record on the device.
@@ -32,10 +33,12 @@ final class Settings {
   /// The first window: 22:00–23:00, with a new id and [updatedAt].
   ///
   /// [now] defaults to `DateTime.now().toUtc()`. [newId] defaults to 32
-  /// lowercase hex characters from [Random.secure].
+  /// lowercase hex characters from [Random.secure]. [theme] is the system
+  /// brightness on first start.
   factory Settings.initial({
     DateTime Function()? now,
     String Function()? newId,
+    ThemePreference theme = ThemePreference.light,
   }) {
     final clock = now ?? (() => DateTime.now().toUtc());
     final assignId = newId ?? _newSettingsId;
@@ -46,7 +49,7 @@ final class Settings {
       sleepWindowEnd: const NotificationTime(23, 0),
       weekStartsOn: Weekday.monday,
       notificationPermission: null,
-      theme: ThemePreference.light,
+      theme: theme,
     );
   }
 

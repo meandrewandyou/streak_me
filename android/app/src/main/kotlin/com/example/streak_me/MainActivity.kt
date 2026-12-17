@@ -30,5 +30,17 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "streak_me/today_widget",
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "updateTodayWidget" -> {
+                    refreshTodayWidget(applicationContext)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
     }
 }

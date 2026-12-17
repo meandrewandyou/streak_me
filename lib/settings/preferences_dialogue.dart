@@ -19,9 +19,13 @@ class PreferencesDialogue extends StatefulWidget {
     required this.now,
     required this.notifications,
     required this.saveSettings,
+    this.firstTheme = ThemePreference.light,
   });
 
   final bool firstRun;
+
+  /// The theme a new settings record starts with.
+  final ThemePreference firstTheme;
   final Settings? existing;
   final DateTime Function() now;
   final LocalStreakNotifications? notifications;
@@ -217,7 +221,10 @@ class _PreferencesDialogueState extends State<PreferencesDialogue>
     }
     final Settings next;
     if (existing == null) {
-      final created = Settings.initial(now: widget.now);
+      final created = Settings.initial(
+        now: widget.now,
+        theme: widget.firstTheme,
+      );
       next = created.withPreferences(
         updatedAt: created.updatedAt,
         sleepWindowStart: _start,

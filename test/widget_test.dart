@@ -140,6 +140,64 @@ void main() {
     expect(RegExp(r'^[0-9a-f]{32}$').hasMatch(written.id), isTrue);
   });
 
+  testWidgets('a first start takes the system theme and saves it', (
+    tester,
+  ) async {
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    Settings? saved;
+
+    await tester.pumpWidget(
+      StreakApp(
+        loadDefinitions: () async => const <Definition>[],
+        saveDefinitions: (_) async {},
+        loadRuns: _loadNoRuns,
+        saveRuns: _saveNoRuns,
+        loadCheckIns: _loadNoCheckIns,
+        saveCheckIns: _saveNoCheckIns,
+        loadSettings: () async => null,
+        saveSettings: (settings) async => saved = settings,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      Theme.of(tester.element(find.text('Bedtime'))).brightness,
+      Brightness.dark,
+    );
+
+    await tester.ensureVisible(find.text('Save'));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(saved?.theme, ThemePreference.dark);
+  });
+
+  testWidgets('a stored theme wins over the system theme', (tester) async {
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    final stored = Settings.initial(now: () => DateTime.utc(2026, 12, 7));
+
+    await tester.pumpWidget(
+      StreakApp(
+        loadDefinitions: () async => const <Definition>[],
+        saveDefinitions: (_) async {},
+        loadRuns: _loadNoRuns,
+        saveRuns: _saveNoRuns,
+        loadCheckIns: _loadNoCheckIns,
+        saveCheckIns: _saveNoCheckIns,
+        loadSettings: () async => stored,
+        saveSettings: (_) async {},
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      Theme.of(tester.element(find.text('No streaks yet'))).brightness,
+      Brightness.light,
+    );
+  });
+
   testWidgets('an existing sleep window is not written again', (tester) async {
     var saves = 0;
     final existing = Settings.initial(

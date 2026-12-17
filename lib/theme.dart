@@ -140,6 +140,15 @@ class StreakPalette extends ThemeExtension<StreakPalette> {
 
 const _stadium = StadiumBorder();
 
+/// The light or dark glass that matches the device's current brightness.
+ThemePreference systemThemePreference() {
+  final brightness =
+      WidgetsBinding.instance.platformDispatcher.platformBrightness;
+  return brightness == Brightness.dark
+      ? ThemePreference.dark
+      : ThemePreference.light;
+}
+
 ThemeData streakTheme(ThemePreference preference) {
   final light = preference == ThemePreference.light;
   final palette = light ? StreakPalette.light : StreakPalette.dark;

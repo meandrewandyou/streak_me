@@ -9,6 +9,7 @@ import 'package:streak_me/streak/definition_store.dart';
 import 'package:streak_me/streak/local_notifications.dart';
 import 'package:streak_me/streak/run_store.dart';
 import 'package:streak_me/streak/settings_store.dart';
+import 'package:streak_me/streak/today_widget.dart';
 import 'package:streak_me/streak_app.dart';
 
 const _definitionsFileName = 'streak_definitions.json';
@@ -67,6 +68,8 @@ Future<void> main() async {
       saveSettings: settings.save,
       notifications: notifications,
       photoDirectory: directory,
+      updateTodayWidget: (plan, theme) =>
+          publishTodayWidget(directory: directory, plan: plan, theme: theme),
     ),
   );
 }

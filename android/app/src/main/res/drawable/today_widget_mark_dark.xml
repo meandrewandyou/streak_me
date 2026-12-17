@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app's lit streak mark: a green gradient circle, as in StreakMark. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <gradient
+        android:angle="315"
+        android:endColor="#FF4FE3A6"
+        android:startColor="#FF7BEABC" />
+</shape>

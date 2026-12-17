@@ -8,6 +8,7 @@ import 'package:streak_me/streak/definition.dart';
 import 'package:streak_me/streak/local_notifications.dart';
 import 'package:streak_me/streak/run.dart';
 import 'package:streak_me/streak/settings.dart';
+import 'package:streak_me/streak/today_widget.dart';
 import 'package:streak_me/theme.dart';
 
 class StreakApp extends StatefulWidget {
@@ -25,6 +26,7 @@ class StreakApp extends StatefulWidget {
     this.now,
     this.photoDirectory,
     this.pickCheckInPhoto,
+    this.updateTodayWidget,
   });
 
   final Future<List<Definition>> Function() loadDefinitions;
@@ -39,13 +41,15 @@ class StreakApp extends StatefulWidget {
   final DateTime Function()? now;
   final Directory? photoDirectory;
   final PickCheckInPhoto? pickCheckInPhoto;
+  final UpdateTodayWidget? updateTodayWidget;
 
   @override
   State<StreakApp> createState() => _StreakAppState();
 }
 
 class _StreakAppState extends State<StreakApp> {
-  ThemePreference _theme = ThemePreference.light;
+  /// The system brightness until stored settings say otherwise.
+  ThemePreference _theme = systemThemePreference();
 
   void _showTheme(ThemePreference theme) {
     if (_theme == theme) return;
@@ -71,6 +75,7 @@ class _StreakAppState extends State<StreakApp> {
         now: widget.now,
         photoDirectory: widget.photoDirectory,
         pickCheckInPhoto: widget.pickCheckInPhoto,
+        updateTodayWidget: widget.updateTodayWidget,
         onTheme: _showTheme,
       ),
     );
