@@ -296,8 +296,8 @@ RunProgress _weeklySpecific({
     fraction: fraction,
     unit: ProgressUnit.week,
     checkInCount: false,
-    periodLogged: openToday ? _capped(loggedToday, requiredToday!) : weekLogged,
-    periodRequired: openToday ? requiredToday! : weekRequired,
+    periodLogged: openToday ? _capped(loggedToday, requiredToday) : weekLogged,
+    periodRequired: openToday ? requiredToday : weekRequired,
     periodMet: !canLog && !before,
     resumeOn: canLog || before
         ? null

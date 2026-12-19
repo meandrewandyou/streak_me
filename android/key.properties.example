@@ -1,0 +1,7 @@
+# Copy to android/key.properties (git ignores it) and fill in your own values.
+# Keep the keystore and these passwords backed up: without them no update can
+# be installed over a published Streakme.
+storeFile=/Users/you/keys/streakme-release.jks
+storePassword=your-store-password
+keyAlias=streakme
+keyPassword=your-key-password

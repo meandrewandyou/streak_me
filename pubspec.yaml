@@ -1,5 +1,5 @@
 name: streak_me
-description: "A new Flutter project."
+description: "Streakme, a free offline streak tracker for Android."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -11,7 +11,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # build by specifying --build-name and --build-number, respectively.
 # In Android, build-name is used as versionName while build-number used as versionCode.
 # Read more about Android versioning at https://developer.android.com/studio/publish/versioning
-version: 0.0.1+4
+version: 0.0.1+5
 
 environment:
   sdk: ^3.14.0

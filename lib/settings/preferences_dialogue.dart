@@ -10,6 +10,7 @@ import 'package:streak_me/ui/calendar_text.dart';
 import 'package:streak_me/widgets/error_text.dart';
 import 'package:streak_me/widgets/leave_icon.dart';
 
+/// The release version, as in android/app/build.gradle.kts.
 const _appVersionName = '0.01';
 
 class PreferencesDialogue extends StatefulWidget {

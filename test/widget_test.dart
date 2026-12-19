@@ -3020,24 +3020,6 @@ Finder _dialogText(String text) {
   );
 }
 
-const _months = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-];
-
-String _shownDate(DateTime date) =>
-    '${_months[date.month - 1]} ${date.day}, ${date.year}';
-
 IconButton _newStreakButton(WidgetTester tester) {
   return tester.widget<IconButton>(find.byKey(const Key('newStreak')));
 }

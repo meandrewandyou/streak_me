@@ -1,7 +1,17 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// The release key stays out of git: android/key.properties names it and its
+// passwords. See android/key.properties.example. Every published APK must be
+// signed with this same key, or phones refuse the update.
+val releaseKey = Properties().apply {
+    val file = rootProject.file("key.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
 }
 
 android {
@@ -18,8 +28,10 @@ android {
 
     defaultConfig {
         multiDexEnabled = true
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.streak_me"
+        // The ID phones and Obtainium know the app by. Never change it after a
+        // release: Android would treat the result as a different app. The
+        // namespace and Kotlin package above are code names only.
+        applicationId = "io.github.meandrewandyou.streakme"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -29,16 +41,38 @@ android {
         // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
         // flag during build.
         versionCode = flutter.versionCode
-        // Shown as 0.01. Pubspec keeps a three-part version for the build tools.
+        // The release version: 0.01, then 0.02 and so on. It must match the
+        // GitHub release tag (v0.01), which Obtainium compares it with, and
+        // _appVersionName in lib/settings/preferences_dialogue.dart.
         versionName = "0.01"
+    }
+
+    signingConfigs {
+        create("release") {
+            if (!releaseKey.isEmpty) {
+                storeFile = file(releaseKey.getProperty("storeFile"))
+                storePassword = releaseKey.getProperty("storePassword")
+                keyAlias = releaseKey.getProperty("keyAlias")
+                keyPassword = releaseKey.getProperty("keyPassword")
+            }
+        }
     }
 
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
+    }
+}
+
+// A release signed with any other key could not update installed copies.
+gradle.taskGraph.whenReady {
+    val release = allTasks.any { it.project == project && it.name.contains("Release") }
+    if (release && releaseKey.isEmpty) {
+        throw GradleException(
+            "Release builds need android/key.properties. " +
+                "See android/key.properties.example.",
+        )
     }
 }
 
