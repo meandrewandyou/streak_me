@@ -64,10 +64,11 @@ jobs:
           fi
           echo "VERSION=$tag" >> "$GITHUB_ENV"
 
+      # Android Studio's own JDK is 21; lint in AGP 9 crashes under 17.
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
