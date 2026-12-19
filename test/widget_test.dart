@@ -530,7 +530,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Edit streak'), findsOneWidget);
-    expect(find.text('Sprint'), findsOneWidget);
+    // Each start picks its own sprint end, so editing shows no end row.
+    expect(find.text('Sprint'), findsNothing);
     expect(find.text('Dec 31, 2026'), findsNothing);
     expect(find.text('pages'), findsOneWidget);
     expect(find.text('End date (optional)'), findsNothing);
@@ -1443,6 +1444,51 @@ void main() {
     expect(runs, hasLength(1));
     expect(runs.single.status, RunStatus.ended);
   });
+
+  testWidgets(
+    'a deleted streak keeps its finished runs and photos in History',
+    (tester) async {
+      final definitions = [_made(schedule: const DailySchedule(1))];
+      final id = definitions.single.id;
+      final photos = _freshDir('deleted-streak-history');
+      final checkIn = await _photoCheckIn(
+        directory: photos,
+        definitionId: id,
+        runId: 'run-1',
+        day: DateTime.utc(2026, 3, 2),
+        startDate: DateTime.utc(2026, 3, 2),
+        id: 'photokept',
+        bytes: _tinyJpeg,
+      );
+
+      await _pumpWithRuns(
+        tester,
+        definitions: definitions,
+        runs: [_endedOpenRun(id)],
+        checkIns: [checkIn],
+        now: DateTime.utc(2026, 3, 8, 9),
+        photoDirectory: photos,
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(ValueKey('delete-$id')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirmDelete')));
+      await tester.pumpAndSettle();
+      expect(definitions.single.deletedAt, isNotNull);
+
+      await tester.tap(find.text('History'));
+      await tester.pumpAndSettle();
+      expect(find.text('Read'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('finished-details-run-1')));
+      await tester.pumpAndSettle();
+      expect(
+        find.bySemanticsLabel('Check-in photo, Mar 2, 2026'),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets('a failed delete keeps the dialog open', (tester) async {
     final definition = _made(schedule: const DailySchedule(1));

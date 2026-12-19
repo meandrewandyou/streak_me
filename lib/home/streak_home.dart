@@ -798,8 +798,8 @@ class _StreakHomeState extends State<StreakHome>
     if (id == null) return null;
     for (final run in _runs) {
       if (run.id != id || run.status != RunStatus.ended) continue;
-      final definition = _definitionFor(run);
-      if (definition == null || definition.deletedAt != null) return null;
+      // A deleted streak's runs stay in History, photos and all.
+      if (_definitionFor(run) == null) return null;
       return run;
     }
     return null;
@@ -1519,8 +1519,8 @@ class _StreakHomeState extends State<StreakHome>
     final eligible = <Run>[];
     for (final run in _runs) {
       if (run.status != RunStatus.ended) continue;
-      final definition = _definitionFor(run);
-      if (definition == null || definition.deletedAt != null) continue;
+      // A deleted streak's runs stay in History, photos and all.
+      if (_definitionFor(run) == null) continue;
       eligible.add(run);
     }
     final indexed = eligible.indexed.toList()

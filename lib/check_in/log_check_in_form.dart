@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:streak_me/streak/app_settings.dart';
 import 'package:streak_me/streak/check_in.dart';
 import 'package:streak_me/streak/check_in_photo.dart';
@@ -17,18 +18,37 @@ import 'package:streak_me/widgets/field_label.dart';
 import 'package:streak_me/widgets/leave_icon.dart';
 import 'package:streak_me/widgets/message_banner.dart';
 
+/// Camera and library photos are both scaled down and compressed, so a
+/// check-in photo is a few hundred KB rather than a full-size original.
 Future<PickedCheckInPhoto?> _pickCheckInPhoto(CheckInPhotoSource source) async {
-  final camera = source == CheckInPhotoSource.camera;
-  final file = camera
-      ? await ImagePicker().pickImage(
-          source: ImageSource.camera,
-          maxWidth: 1600,
-          maxHeight: 1600,
-          imageQuality: 50,
-        )
-      : await ImagePicker().pickImage(source: ImageSource.gallery);
+  final file = await ImagePicker().pickImage(
+    source: source == CheckInPhotoSource.camera
+        ? ImageSource.camera
+        : ImageSource.gallery,
+    maxWidth: 1600,
+    maxHeight: 1600,
+    imageQuality: 50,
+  );
   if (file == null) return null;
-  return PickedCheckInPhoto(bytes: await file.readAsBytes(), name: file.name);
+  final picked = PickedCheckInPhoto(
+    bytes: await file.readAsBytes(),
+    name: file.name,
+  );
+  await _dropPickerCopy(file.path);
+  return picked;
+}
+
+/// The picker leaves its copy in the app cache; the photo is saved elsewhere.
+Future<void> _dropPickerCopy(String path) async {
+  try {
+    final cache = (await getTemporaryDirectory()).absolute.path;
+    final copy = File(path).absolute;
+    if (copy.path.startsWith('$cache${Platform.pathSeparator}')) {
+      await copy.delete();
+    }
+  } on Object {
+    // The system clears its cache on its own when this fails.
+  }
 }
 
 class LogCheckInForm extends StatefulWidget {
