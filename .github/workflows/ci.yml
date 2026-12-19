@@ -100,9 +100,13 @@ jobs:
 
       - name: Check the signing key
         run: |
+          set -o pipefail
           apksigner=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner
-          signed=$("$apksigner" verify --print-certs "streakme-$VERSION.apk" \
-            | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          echo "Using $apksigner"
+          certs=$("$apksigner" verify --print-certs "streakme-$VERSION.apk")
+          echo "$certs"
+          # The wording before the digest differs between build-tools versions.
+          signed=$(echo "$certs" | grep -m1 'certificate SHA-256 digest:' | awk '{print $NF}')
           if [ "$signed" != "$RELEASE_CERT_SHA256" ]; then
             echo "::error::The APK is signed with $signed, not the Streakme release key."
             exit 1
