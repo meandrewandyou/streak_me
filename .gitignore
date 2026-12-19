@@ -60,3 +60,6 @@ app.*.map.json
 .claude/
 blueprint/
 CLAUDE.md
+
+# Locally kept release APKs
+/releases/

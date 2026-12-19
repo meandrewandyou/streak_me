@@ -10,6 +10,7 @@ import 'package:streak_me/check_in/progress_reveal.dart';
 import 'package:streak_me/editor/delete_dialogue.dart';
 import 'package:streak_me/editor/edit_streak_form.dart';
 import 'package:streak_me/editor/streak_form.dart';
+import 'package:streak_me/greeting/greeting_page.dart';
 import 'package:streak_me/home/card_flight.dart';
 import 'package:streak_me/home/empty_state.dart';
 import 'package:streak_me/home/fill_check_in_button.dart';
@@ -176,12 +177,18 @@ class _StreakHomeState extends State<StreakHome>
   void _scheduleFirstPreferences() {
     if (!_settingsMissing || _preferencesOpen || !mounted) return;
     _preferencesOpen = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) {
         _preferencesOpen = false;
         return;
       }
-      _openPreferences(firstRun: true);
+      // A new install says hello before it asks anything.
+      await Navigator.of(context).push(GreetingPage.route());
+      if (!mounted) {
+        _preferencesOpen = false;
+        return;
+      }
+      await _openPreferences(firstRun: true);
     });
   }
 

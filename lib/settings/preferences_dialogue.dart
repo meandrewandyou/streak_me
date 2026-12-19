@@ -108,6 +108,7 @@ class _PreferencesDialogueState extends State<PreferencesDialogue>
     final picked = await showTimePicker(
       context: context,
       initialTime: TimeOfDay(hour: current.hour, minute: current.minute),
+      helpText: start ? 'Earliest bedtime' : 'Latest bedtime',
     );
     if (!mounted || picked == null) return;
     setState(() {
@@ -199,7 +200,8 @@ class _PreferencesDialogueState extends State<PreferencesDialogue>
     if (_saving) return;
     if (!_sleepOrdered(_start, _end)) {
       setState(() {
-        _windowError = 'Sleep ends after it starts, on the same day.';
+        _windowError =
+            'The latest time must come after the earliest, on the same day.';
       });
       return;
     }
@@ -288,16 +290,17 @@ class _PreferencesDialogueState extends State<PreferencesDialogue>
           const SizedBox(height: 12),
           const _SettingsHeading(
             icon: Icons.bedtime_rounded,
-            title: 'Bedtime',
+            title: 'Usual bedtime',
             help:
-                'Roughly when you go to sleep. The last reminder of the day '
-                "comes before it, so a check-in isn't missed.",
+                'When you usually go to bed, from the earliest to the latest. '
+                "If a streak still needs today's check-in, a reminder comes "
+                '10 minutes before each time.',
           ),
           Row(
             children: [
               Expanded(
                 child: _TimeTile(
-                  label: 'From',
+                  label: 'Earliest',
                   value: time(_start),
                   onTap: _saving ? null : () => _pick(true),
                 ),
@@ -305,7 +308,7 @@ class _PreferencesDialogueState extends State<PreferencesDialogue>
               const SizedBox(width: 10),
               Expanded(
                 child: _TimeTile(
-                  label: 'To',
+                  label: 'Latest',
                   value: time(_end),
                   onTap: _saving ? null : () => _pick(false),
                 ),

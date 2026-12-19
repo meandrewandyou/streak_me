@@ -202,7 +202,7 @@ NotificationDetails _questionDetails(String htmlMessage) {
     android: AndroidNotificationDetails(
       _channelId,
       _channelName,
-      channelDescription: 'Check-in questions and sleep reminders',
+      channelDescription: 'Check-in questions and bedtime reminders',
       importance: Importance.max,
       priority: Priority.high,
       styleInformation: BigTextStyleInformation(
@@ -223,7 +223,7 @@ NotificationDetails _sleepDetails() {
     android: AndroidNotificationDetails(
       _channelId,
       _channelName,
-      channelDescription: 'Check-in questions and sleep reminders',
+      channelDescription: 'Check-in questions and bedtime reminders',
       importance: Importance.max,
       priority: Priority.high,
     ),

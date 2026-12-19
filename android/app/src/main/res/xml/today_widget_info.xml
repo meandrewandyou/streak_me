@@ -1,10 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  One row on every launcher. Launchers that size by dp use the classic formula,
+  where n cells are 70n - 30 dp: 40dp is one row, and anything above it (such as
+  56dp) rounds up to two. Android 12+ launchers read targetCellHeight instead.
+  The layout keeps the visible bar slim however tall the launcher's row is.
+-->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/today_widget_description"
     android:initialLayout="@layout/today_widget"
-    android:maxResizeHeight="56dp"
-    android:minHeight="56dp"
-    android:minResizeHeight="56dp"
+    android:maxResizeHeight="40dp"
+    android:minHeight="40dp"
+    android:minResizeHeight="40dp"
     android:minWidth="320dp"
     android:previewLayout="@layout/today_widget"
     android:resizeMode="horizontal"

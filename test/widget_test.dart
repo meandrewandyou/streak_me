@@ -95,7 +95,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('The saved streaks could not be read.'), findsNothing);
-    expect(find.text('Bedtime'), findsNothing);
+    expect(find.text('Usual bedtime'), findsNothing);
     expect(find.text('Read'), findsOneWidget);
     expect(saves, 0);
 
@@ -122,9 +122,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await _passGreeting(tester);
 
     expect(find.text('Read'), findsOneWidget);
-    expect(find.text('Bedtime'), findsOneWidget);
+    expect(find.text('Usual bedtime'), findsOneWidget);
     expect(saved, isNull);
 
     await tester.ensureVisible(find.text('Save'));
@@ -160,9 +161,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await _passGreeting(tester);
 
     expect(
-      Theme.of(tester.element(find.text('Bedtime'))).brightness,
+      Theme.of(tester.element(find.text('Usual bedtime'))).brightness,
       Brightness.dark,
     );
 
@@ -261,7 +263,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Read'), findsOneWidget);
-    expect(find.text('Bedtime'), findsNothing);
+    expect(find.text('Usual bedtime'), findsNothing);
     expect(written, hasLength(1));
     final saved = written.single;
     expect(saved.id, existing.id);
@@ -295,6 +297,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await _passGreeting(tester);
 
     await tester.ensureVisible(find.byType(Switch));
     await tester.tap(find.byType(Switch));
@@ -319,13 +322,14 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await _passGreeting(tester);
 
-    expect(find.text('Bedtime'), findsOneWidget);
+    expect(find.text('Usual bedtime'), findsOneWidget);
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
 
-    expect(find.text('Bedtime'), findsOneWidget);
+    expect(find.text('Usual bedtime'), findsOneWidget);
     expect(saved, isNull);
   });
 
@@ -354,12 +358,12 @@ void main() {
 
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
-    expect(find.text('Bedtime'), findsOneWidget);
+    expect(find.text('Usual bedtime'), findsOneWidget);
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
 
-    expect(find.text('Bedtime'), findsNothing);
+    expect(find.text('Usual bedtime'), findsNothing);
     expect(find.text('Read'), findsOneWidget);
     expect(saves, 0);
   });
@@ -3245,4 +3249,11 @@ class _SwitchAndroid extends AndroidFlutterLocalNotificationsPlugin {
     calls.add('exact');
     return true;
   }
+}
+
+/// A first start greets first; "Let's start" opens the first-time settings.
+Future<void> _passGreeting(WidgetTester tester) async {
+  expect(find.text('Hi!'), findsOneWidget);
+  await tester.tap(find.text("Let's start"));
+  await tester.pumpAndSettle();
 }
