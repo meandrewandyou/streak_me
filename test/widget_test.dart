@@ -368,6 +368,46 @@ void main() {
     expect(saves, 0);
   });
 
+  testWidgets('Settings replays the welcome screen without saving', (
+    tester,
+  ) async {
+    var saves = 0;
+    final existing = Settings.initial(
+      now: () => DateTime.utc(2026, 12, 7),
+      newId: () => 'abc123abc123abc123abc123abc123ab',
+    );
+
+    await tester.pumpWidget(
+      StreakApp(
+        loadDefinitions: () async => [_made(schedule: const DailySchedule(1))],
+        saveDefinitions: (_) async {},
+        loadRuns: _loadNoRuns,
+        saveRuns: _saveNoRuns,
+        loadCheckIns: _loadNoCheckIns,
+        saveCheckIns: _saveNoCheckIns,
+        loadSettings: () async => existing,
+        saveSettings: (_) async => saves += 1,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Hi!'), findsNothing);
+
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('showWelcome')));
+    await tester.tap(find.byKey(const Key('showWelcome')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Hi!'), findsOneWidget);
+
+    await tester.tap(find.text("Let's start"));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Hi!'), findsNothing);
+    expect(find.text('Usual bedtime'), findsOneWidget);
+    expect(saves, 0);
+  });
+
   testWidgets('saving a daily streak shows its name', (tester) async {
     final stored = <Definition>[];
 

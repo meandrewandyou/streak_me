@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:streak_me/greeting/greeting_page.dart';
 import 'package:streak_me/streak/definition.dart';
 import 'package:streak_me/streak/local_notifications.dart';
 import 'package:streak_me/streak/notification_permission.dart';
@@ -360,7 +361,16 @@ class _PreferencesDialogueState extends State<PreferencesDialogue>
           if (_openError != null) ErrorText(_openError!),
           if (_saveError != null) ErrorText(_saveError!),
           if (!widget.firstRun) ...[
-            const SizedBox(height: 24),
+            const SizedBox(height: 16),
+            TextButton.icon(
+              key: const Key('showWelcome'),
+              onPressed: _saving
+                  ? null
+                  : () => Navigator.of(context).push(GreetingPage.route()),
+              icon: const Icon(Icons.waving_hand_rounded),
+              label: const Text('Show welcome screen'),
+            ),
+            const SizedBox(height: 8),
             Text(
               'Streakme $_appVersionName',
               textAlign: TextAlign.center,
