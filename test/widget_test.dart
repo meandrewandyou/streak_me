@@ -503,6 +503,22 @@ void main() {
     expect(stored.single.valueName, isNull);
   });
 
+  testWidgets('a number as the value name stays on the first step', (
+    tester,
+  ) async {
+    await _pumpStored(tester, <Definition>[]);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('newStreak')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('streakName')), 'Push-ups');
+    await tester.enterText(find.byKey(const Key('streakValueName')), '100');
+    await _nextCreate(tester);
+
+    expect(find.textContaining('Name what you count'), findsOneWidget);
+    expect(find.byKey(const Key('streakName')), findsOneWidget);
+  });
+
   testWidgets('a value name is saved and the count can move by one', (
     tester,
   ) async {
@@ -513,8 +529,8 @@ void main() {
     await tester.tap(find.byKey(const Key('newStreak')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Track a number (optional)'), findsOneWidget);
-    expect(find.textContaining('follow it on a chart'), findsOneWidget);
+    expect(find.text('What do you count? (optional)'), findsOneWidget);
+    expect(find.textContaining('A name, not a goal'), findsOneWidget);
 
     await tester.enterText(find.byKey(const Key('streakName')), 'Read');
     await tester.enterText(
@@ -1761,13 +1777,19 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    double top(String name) => tester.getTopLeft(find.text(name)).dy;
-    expect(top('Walk'), lessThan(top('Read')));
+    // Reading order: higher up, or on the same row (two columns) further left.
+    bool readsFirst(String first, String second) {
+      final a = tester.getTopLeft(find.text(first));
+      final b = tester.getTopLeft(find.text(second));
+      return a.dy < b.dy || (a.dy == b.dy && a.dx < b.dx);
+    }
+
+    expect(readsFirst('Walk', 'Read'), isTrue);
 
     await tester.tap(find.text('Active'));
     await tester.pumpAndSettle();
 
-    expect(top('Walk'), lessThan(top('Read')));
+    expect(readsFirst('Walk', 'Read'), isTrue);
   });
 
   testWidgets('Details shows an open run and Back returns to the list', (

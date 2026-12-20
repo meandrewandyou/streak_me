@@ -52,7 +52,8 @@ final class Definition {
   /// and [updatedAt] are the same UTC instant. The name is stored trimmed.
   /// [endDate] keeps its calendar day and is not required to be today or later.
   /// [baselineSchedule] is the accepted [schedule]. A blank [valueName] is
-  /// omitted; any other value is stored trimmed.
+  /// omitted; any other value is stored trimmed. [valueName] names what is
+  /// counted, so a bare number such as `100` is rejected.
   static DefinitionCreateResult create({
     required String name,
     required Schedule schedule,
@@ -62,7 +63,7 @@ final class Definition {
     DateTime Function()? now,
     String Function()? newId,
   }) {
-    final errors = _validationErrors(name, schedule);
+    final errors = _validationErrors(name, schedule, valueName);
     if (errors.isNotEmpty) {
       return DefinitionRejected(List.unmodifiable(errors));
     }
@@ -411,6 +412,9 @@ enum DefinitionValidationCode {
   scheduleShapeChanged,
   belowBaseline,
   fewerWeekdaysThanBaseline,
+
+  /// The value name is only digits, like a target, instead of a word.
+  valueNameIsNumber,
 }
 
 final class DefinitionValidationError {
@@ -579,11 +583,19 @@ Map<Weekday, int> _firstCounts(WeeklySpecificDaysSchedule schedule) {
 List<DefinitionValidationError> _validationErrors(
   String name,
   Schedule schedule,
+  String? valueName,
 ) {
   final errors = <DefinitionValidationError>[];
   if (name.trim().isEmpty) {
     errors.add(
       const DefinitionValidationError(DefinitionValidationCode.emptyName),
+    );
+  }
+  if (valueNameIsNumber(valueName)) {
+    errors.add(
+      const DefinitionValidationError(
+        DefinitionValidationCode.valueNameIsNumber,
+      ),
     );
   }
   switch (schedule) {
@@ -668,6 +680,13 @@ String _requiredName(Object? value) {
 }
 
 /// Trims a value name from the create form. Blank text means no value name.
+/// [valueName] holds no letters, only a number such as `100` or `10/100`:
+/// someone typed a goal where the form asks what they count.
+bool valueNameIsNumber(String? valueName) {
+  final trimmed = valueName?.trim() ?? '';
+  return trimmed.isNotEmpty && RegExp(r'^[\d\s.,/+%-]+$').hasMatch(trimmed);
+}
+
 String? _blankToNull(String? value) {
   if (value == null) return null;
   final trimmed = value.trim();

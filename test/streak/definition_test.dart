@@ -43,6 +43,37 @@ void main() {
       }
     });
 
+    test('rejects a value name that is only a number, like a goal', () {
+      for (final valueName in ['100', ' 10/100 ', '2.5', '50%', '1,000']) {
+        final result = Definition.create(
+          name: 'Push-ups',
+          schedule: const DailySchedule(1),
+          valueName: valueName,
+        );
+
+        expect(result, isA<DefinitionRejected>(), reason: valueName);
+        expect((result as DefinitionRejected).errors, [
+          const DefinitionValidationError(
+            DefinitionValidationCode.valueNameIsNumber,
+          ),
+        ]);
+      }
+    });
+
+    test('accepts a value name with any letter in it', () {
+      for (final valueName in ['push-ups', '5k runs', 'km', 'стр.']) {
+        final definition = _created(
+          Definition.create(
+            name: 'Train',
+            schedule: const DailySchedule(1),
+            valueName: valueName,
+          ),
+        );
+
+        expect(definition.valueName, valueName);
+      }
+    });
+
     test('accepts a daily count of at least 1', () {
       final once = _created(
         Definition.create(name: 'Read', schedule: const DailySchedule(1)),

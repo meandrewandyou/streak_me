@@ -57,6 +57,7 @@ class _StreakFormState extends State<StreakForm> {
   Definition? _savedDefinition;
   Run? _unsavedRun;
   String? _nameError;
+  String? _valueNameError;
   String? _countError;
   String? _daysError;
   String? _saveError;
@@ -236,6 +237,10 @@ class _StreakFormState extends State<StreakForm> {
       notificationTime: _chosenReminder(),
     );
     final nameError = _errorText(result, DefinitionValidationCode.emptyName);
+    final valueNameError = _errorText(
+      result,
+      DefinitionValidationCode.valueNameIsNumber,
+    );
     final countError = _errorText(
       result,
       DefinitionValidationCode.countBelowOne,
@@ -244,6 +249,7 @@ class _StreakFormState extends State<StreakForm> {
     final dayErrors = _weekdayErrors(result);
 
     if (nameError != null ||
+        valueNameError != null ||
         countError != null ||
         daysError != null ||
         dayErrors.isNotEmpty ||
@@ -251,12 +257,13 @@ class _StreakFormState extends State<StreakForm> {
         result is! DefinitionCreated) {
       setState(() {
         _nameError = nameError;
+        _valueNameError = valueNameError;
         _countError = countError;
         _daysError = daysError;
         _dayErrors = dayErrors;
         _endDateError = endDateError;
         _saveError = null;
-        if (nameError != null) {
+        if (nameError != null || valueNameError != null) {
           _step = 0;
         } else if (countError != null ||
             daysError != null ||
@@ -367,15 +374,18 @@ class _StreakFormState extends State<StreakForm> {
   void _forward() {
     if (_saving) return;
     if (_step == 0) {
-      if (_name.text.trim().isEmpty) {
-        setState(() => _nameError = 'Enter a name.');
-        _nameFocus.requestFocus();
-        return;
-      }
+      final nameError = _name.text.trim().isEmpty
+          ? _message(DefinitionValidationCode.emptyName)
+          : null;
+      final valueNameError = valueNameIsNumber(_valueName.text)
+          ? _message(DefinitionValidationCode.valueNameIsNumber)
+          : null;
       setState(() {
-        _nameError = null;
-        _step = 1;
+        _nameError = nameError;
+        _valueNameError = valueNameError;
+        if (nameError == null && valueNameError == null) _step = 1;
       });
+      if (nameError != null) _nameFocus.requestFocus();
       return;
     }
     if (_step == 1) {
@@ -422,6 +432,9 @@ class _StreakFormState extends State<StreakForm> {
         'Enter at least the starting number.',
       DefinitionValidationCode.fewerWeekdaysThanBaseline =>
         'Select at least the starting number of days.',
+      DefinitionValidationCode.valueNameIsNumber =>
+        'Name what you count, like push-ups. '
+            'You enter the amount at each check-in.',
     };
   }
 
@@ -468,12 +481,21 @@ class _StreakFormState extends State<StreakForm> {
             TextField(
               key: const Key('streakValueName'),
               controller: _valueName,
-              decoration: const InputDecoration(
-                labelText: 'Track a number (optional)',
-                hintText: 'pages, minutes, reps',
-                prefixIcon: Icon(Icons.show_chart_rounded),
+              onChanged: (_) {
+                if (_valueNameError != null) {
+                  setState(() => _valueNameError = null);
+                }
+              },
+              decoration: InputDecoration(
+                labelText: 'What do you count? (optional)',
+                hintText: 'push-ups, pages, minutes',
+                prefixIcon: const Icon(Icons.show_chart_rounded),
                 helperText:
-                    'Log a value with each check-in and follow it on a chart.',
+                    'A name, not a goal. At each check-in you enter how many, '
+                    'like 25 push-ups, and see them on a chart.',
+                helperMaxLines: 3,
+                errorText: _valueNameError,
+                errorMaxLines: 3,
               ),
             ),
           ] else if (_step == 1) ...[
