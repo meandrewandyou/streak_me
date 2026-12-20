@@ -44,7 +44,7 @@ android {
         // The release version: 0.01, then 0.02 and so on. It must match the
         // GitHub release tag (v0.01), which Obtainium compares it with, and
         // _appVersionName in lib/settings/preferences_dialogue.dart.
-        versionName = "0.01"
+        versionName = "0.02"
     }
 
     signingConfigs {
