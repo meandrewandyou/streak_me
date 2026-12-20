@@ -15,31 +15,33 @@ import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
 import android.text.style.StyleSpan
+import android.view.View
 import android.widget.RemoteViews
 import org.json.JSONObject
 import java.io.File
 import java.util.Calendar
 
+/** Sent by the midnight alarm; redraws both widget kinds. */
+private const val ACTION_REFRESH = "com.example.streak_me.REFRESH_WIDGETS"
+
+/** The one-line widget. It also receives the clock and midnight broadcasts. */
 class TodayWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(
         context: Context,
         manager: AppWidgetManager,
         ids: IntArray,
     ) {
-        for (id in ids) {
-            manager.updateAppWidget(id, todayWidgetViews(context, id))
-        }
-        scheduleMidnightRefresh(context)
+        refreshTodayWidget(context)
     }
 
     override fun onDisabled(context: Context) {
-        context.getSystemService(AlarmManager::class.java)
-            ?.cancel(midnightRefresh(context))
+        cancelMidnightRefreshIfUnused(context)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (intent.action == Intent.ACTION_DATE_CHANGED ||
+        if (intent.action == ACTION_REFRESH ||
+            intent.action == Intent.ACTION_DATE_CHANGED ||
             intent.action == Intent.ACTION_TIME_CHANGED ||
             intent.action == Intent.ACTION_TIMEZONE_CHANGED
         ) {
@@ -48,15 +50,49 @@ class TodayWidgetProvider : AppWidgetProvider() {
     }
 }
 
+/** The one-cell widget: an icon and the waiting count. */
+class CompactWidgetProvider : AppWidgetProvider() {
+    override fun onUpdate(
+        context: Context,
+        manager: AppWidgetManager,
+        ids: IntArray,
+    ) {
+        refreshTodayWidget(context)
+    }
+
+    override fun onDisabled(context: Context) {
+        cancelMidnightRefreshIfUnused(context)
+    }
+}
+
+/** Redraws every placed widget of both kinds from the saved plan. */
 fun refreshTodayWidget(context: Context) {
     val manager = AppWidgetManager.getInstance(context)
-    val ids = manager.getAppWidgetIds(
+    val today = readToday(context)
+    val colors = if (widgetIsDark(context)) DarkColors else LightColors
+    val lineIds = manager.getAppWidgetIds(
         ComponentName(context, TodayWidgetProvider::class.java),
     )
-    for (id in ids) {
-        manager.updateAppWidget(id, todayWidgetViews(context, id))
+    for (id in lineIds) {
+        manager.updateAppWidget(id, todayWidgetViews(context, id, today, colors))
     }
-    if (ids.isNotEmpty()) scheduleMidnightRefresh(context)
+    val compactIds = manager.getAppWidgetIds(
+        ComponentName(context, CompactWidgetProvider::class.java),
+    )
+    for (id in compactIds) {
+        manager.updateAppWidget(id, compactWidgetViews(context, id, today, colors))
+    }
+    if (lineIds.isNotEmpty() || compactIds.isNotEmpty()) scheduleMidnightRefresh(context)
+}
+
+private fun cancelMidnightRefreshIfUnused(context: Context) {
+    val manager = AppWidgetManager.getInstance(context)
+    val anyLeft = listOf(TodayWidgetProvider::class.java, CompactWidgetProvider::class.java)
+        .any { manager.getAppWidgetIds(ComponentName(context, it)).isNotEmpty() }
+    if (!anyLeft) {
+        context.getSystemService(AlarmManager::class.java)
+            ?.cancel(midnightRefresh(context))
+    }
 }
 
 /** Redraws the widget just after local midnight, when "today" changes. */
@@ -79,12 +115,8 @@ private fun scheduleMidnightRefresh(context: Context) {
 }
 
 private fun midnightRefresh(context: Context): PendingIntent {
-    val ids = AppWidgetManager.getInstance(context).getAppWidgetIds(
-        ComponentName(context, TodayWidgetProvider::class.java),
-    )
     val intent = Intent(context, TodayWidgetProvider::class.java).apply {
-        action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
-        putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+        action = ACTION_REFRESH
     }
     return PendingIntent.getBroadcast(
         context,
@@ -94,10 +126,13 @@ private fun midnightRefresh(context: Context): PendingIntent {
     )
 }
 
-private fun todayWidgetViews(context: Context, widgetId: Int): RemoteViews {
+private fun todayWidgetViews(
+    context: Context,
+    widgetId: Int,
+    today: Today,
+    colors: WidgetColors,
+): RemoteViews {
     val views = RemoteViews(context.packageName, R.layout.today_widget)
-    val colors = if (widgetIsDark(context)) DarkColors else LightColors
-    val today = readToday(context)
     val lit = today !is Today.NoStreaks
     views.setInt(R.id.today_root, "setBackgroundResource", colors.glass)
     views.setInt(
@@ -112,7 +147,63 @@ private fun todayWidgetViews(context: Context, widgetId: Int): RemoteViews {
     views.setInt(R.id.today_mark, "setColorFilter", if (lit) colors.onMark else colors.muted)
     views.setTextColor(R.id.today_message, colors.ink)
     views.setTextViewText(R.id.today_message, todayWidgetLine(context, today, colors))
-    val open = PendingIntent.getActivity(
+    views.setOnClickPendingIntent(R.id.today_root, openApp(context, widgetId))
+    return views
+}
+
+/**
+ * A flame over the count while streaks wait. Otherwise one mark: a lit check
+ * when today is done, an unlit check when nothing is due, and an unlit flame
+ * when the plan cannot be read.
+ */
+private fun compactWidgetViews(
+    context: Context,
+    widgetId: Int,
+    today: Today,
+    colors: WidgetColors,
+): RemoteViews {
+    val views = RemoteViews(context.packageName, R.layout.compact_widget)
+    views.setInt(R.id.compact_root, "setBackgroundResource", colors.compactGlass)
+    val waiting = today is Today.Waiting
+    views.setViewVisibility(R.id.compact_waiting, if (waiting) View.VISIBLE else View.GONE)
+    views.setViewVisibility(R.id.compact_mark, if (waiting) View.GONE else View.VISIBLE)
+    if (today is Today.Waiting) {
+        views.setInt(R.id.compact_flame, "setColorFilter", colors.accentInk)
+        views.setTextColor(R.id.compact_count, colors.ink)
+        views.setTextViewText(
+            R.id.compact_count,
+            if (today.count > 99) "99+" else today.count.toString(),
+        )
+    } else {
+        val lit = today is Today.AllDone
+        views.setInt(
+            R.id.compact_mark,
+            "setBackgroundResource",
+            if (lit) colors.mark else colors.markOff,
+        )
+        views.setImageViewResource(
+            R.id.compact_mark,
+            if (today is Today.Unknown) R.drawable.today_widget_flame else R.drawable.today_widget_check,
+        )
+        views.setInt(R.id.compact_mark, "setColorFilter", if (lit) colors.onMark else colors.muted)
+    }
+    val spoken = when (today) {
+        is Today.Waiting -> context.resources.getQuantityString(
+            R.plurals.compact_widget_waiting_spoken,
+            today.count,
+            today.count,
+        )
+        Today.AllDone -> context.getString(R.string.today_widget_done)
+        Today.NoStreaks -> context.getString(R.string.today_widget_none)
+        Today.Unknown -> context.getString(R.string.today_widget_unknown)
+    }
+    views.setContentDescription(R.id.compact_root, spoken)
+    views.setOnClickPendingIntent(R.id.compact_root, openApp(context, widgetId))
+    return views
+}
+
+private fun openApp(context: Context, widgetId: Int): PendingIntent {
+    return PendingIntent.getActivity(
         context,
         widgetId,
         Intent(context, MainActivity::class.java).apply {
@@ -120,13 +211,12 @@ private fun todayWidgetViews(context: Context, widgetId: Int): RemoteViews {
         },
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
-    views.setOnClickPendingIntent(R.id.today_root, open)
-    return views
 }
 
 /** Colors from `StreakPalette` in lib/theme.dart. */
 private class WidgetColors(
     val glass: Int,
+    val compactGlass: Int,
     val mark: Int,
     val markOff: Int,
     val onMark: Int,
@@ -137,6 +227,7 @@ private class WidgetColors(
 
 private val LightColors = WidgetColors(
     glass = R.drawable.today_widget_glass_light,
+    compactGlass = R.drawable.compact_widget_glass_light,
     mark = R.drawable.today_widget_mark_light,
     markOff = R.drawable.today_widget_mark_off_light,
     onMark = 0xFFFFFFFF.toInt(),
@@ -147,6 +238,7 @@ private val LightColors = WidgetColors(
 
 private val DarkColors = WidgetColors(
     glass = R.drawable.today_widget_glass_dark,
+    compactGlass = R.drawable.compact_widget_glass_dark,
     mark = R.drawable.today_widget_mark_dark,
     markOff = R.drawable.today_widget_mark_off_dark,
     onMark = 0xFF042A1B.toInt(),

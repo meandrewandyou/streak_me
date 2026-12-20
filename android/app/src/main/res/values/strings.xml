@@ -7,4 +7,10 @@
     <string name="today_widget_none">No streaks for today</string>
     <!-- The saved plan cannot be read; opening the app writes it again. -->
     <string name="today_widget_unknown">Check my streaks</string>
+    <string name="compact_widget_description">A small tile with the number of streaks still awaiting a check-in today</string>
+    <!-- Spoken for the compact widget, which shows only an icon and a number. -->
+    <plurals name="compact_widget_waiting_spoken">
+        <item quantity="one">%d streak awaiting check-in</item>
+        <item quantity="other">%d streaks awaiting check-in</item>
+    </plurals>
 </resources>
