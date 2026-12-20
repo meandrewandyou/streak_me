@@ -12,6 +12,7 @@ import 'package:streak_me/widgets/field_label.dart';
 import 'package:streak_me/widgets/glass_page.dart';
 import 'package:streak_me/widgets/reminder_field.dart';
 import 'package:streak_me/widgets/weekday_picker.dart';
+import 'package:streak_me/widgets/content_width.dart';
 
 class EditStreakForm extends StatefulWidget {
   const EditStreakForm({
@@ -335,7 +336,12 @@ class _EditStreakFormState extends State<EditStreakForm> {
     return GlassPage(
       appBar: AppBar(title: const Text('Edit streak')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        padding: EdgeInsets.fromLTRB(
+          centeredSide(MediaQuery.sizeOf(context).width),
+          8,
+          centeredSide(MediaQuery.sizeOf(context).width),
+          24,
+        ),
         children: [
           GlassCard(
             child: TextField(

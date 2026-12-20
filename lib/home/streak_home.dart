@@ -46,6 +46,7 @@ import 'package:streak_me/widgets/message_banner.dart';
 import 'package:streak_me/widgets/stat_row.dart';
 import 'package:streak_me/widgets/status_pill.dart';
 import 'package:streak_me/widgets/streak_mark.dart';
+import 'package:streak_me/widgets/content_width.dart';
 
 enum _HomeLoad { waiting, ready, failed }
 
@@ -861,8 +862,13 @@ class _StreakHomeState extends State<StreakHome>
     final now = _now();
     final dark = _settings?.theme == ThemePreference.dark;
     final canTheme = _settings != null && widget.saveSettings != null;
+    final side = centeredSide(
+      MediaQuery.sizeOf(context).width,
+      maxWidth: _twoColumnMaxWidth,
+      minSide: 0,
+    );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 16, 12),
+      padding: EdgeInsets.fromLTRB(side + 20, 12, side + 16, 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
@@ -911,7 +917,12 @@ class _StreakHomeState extends State<StreakHome>
       top: false,
       minimum: const EdgeInsets.only(bottom: 12),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+        padding: EdgeInsets.fromLTRB(
+          centeredSide(MediaQuery.sizeOf(context).width),
+          0,
+          centeredSide(MediaQuery.sizeOf(context).width),
+          4,
+        ),
         child: Row(
           children: [
             Expanded(
@@ -978,12 +989,64 @@ class _StreakHomeState extends State<StreakHome>
     );
   }
 
-  EdgeInsets _listPadding() => EdgeInsets.fromLTRB(
-    16,
+  /// From this width lists show two cards to a row, as on a landscape phone
+  /// or a tablet, so each card keeps about a portrait phone's width.
+  static const _twoColumnWidth = 720.0;
+  static const _twoColumnMaxWidth = 1100.0;
+  static const _cardGap = 12.0;
+
+  EdgeInsets _listPadding(double side) => EdgeInsets.fromLTRB(
+    side,
     4,
-    16,
+    side,
     120 + MediaQuery.viewPaddingOf(context).bottom,
   );
+
+  /// One centred column of cards, or two to a row on a wide screen.
+  /// [itemBuilder] gets the gap to leave under its card in one column; in two
+  /// columns the rows keep the gap and it gets 0.
+  Widget _cardList({
+    required int itemCount,
+    required Widget Function(int index, double bottomGap) itemBuilder,
+    ScrollPhysics? physics,
+  }) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final columns = width >= _twoColumnWidth ? 2 : 1;
+        final side = centeredSide(
+          width,
+          maxWidth: columns == 2 ? _twoColumnMaxWidth : singleColumnWidth,
+        );
+        final rows = (itemCount / columns).ceil();
+        return ListView.builder(
+          padding: _listPadding(side),
+          physics: physics,
+          itemCount: rows,
+          itemBuilder: (context, row) {
+            final gap = row == rows - 1 ? 0.0 : _cardGap;
+            if (columns == 1) return itemBuilder(row, gap);
+            final first = row * 2;
+            return Padding(
+              padding: EdgeInsets.only(bottom: gap),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: itemBuilder(first, 0)),
+                  const SizedBox(width: _cardGap),
+                  Expanded(
+                    child: first + 1 < itemCount
+                        ? itemBuilder(first + 1, 0)
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
 
   Widget _definitionList() {
     final listed = newestFirst([
@@ -997,13 +1060,14 @@ class _StreakHomeState extends State<StreakHome>
         message: 'Tap + to set up your first one.',
       );
     }
-    return ListView.separated(
-      padding: _listPadding(),
+    return _cardList(
       itemCount: listed.length,
-      separatorBuilder: (context, index) => const SizedBox(height: 12),
-      itemBuilder: (context, index) {
+      itemBuilder: (index, bottomGap) {
         final definition = listed[index];
-        return _definitionCard(definition, _hasActiveRun(definition.id));
+        return Padding(
+          padding: EdgeInsets.only(bottom: bottomGap),
+          child: _definitionCard(definition, _hasActiveRun(definition.id)),
+        );
       },
     );
   }
@@ -1122,19 +1186,14 @@ class _StreakHomeState extends State<StreakHome>
         message: 'Start one from Streaks and check in here every day.',
       );
     }
-    return ListView.builder(
-      padding: _listPadding(),
+    return _cardList(
       physics: _KeepOffsetWhenShrinking(
         parent: ScrollConfiguration.of(context).getScrollPhysics(context),
       ),
       itemCount: runs.length,
-      itemBuilder: (context, index) {
+      itemBuilder: (index, bottomGap) {
         final run = runs[index];
-        return _activeCard(
-          _definitionFor(run)!,
-          run,
-          bottomGap: index == runs.length - 1 ? 0 : 12,
-        );
+        return _activeCard(_definitionFor(run)!, run, bottomGap: bottomGap);
       },
     );
   }
@@ -1290,7 +1349,7 @@ class _StreakHomeState extends State<StreakHome>
     final progress = _progressTile(checkIns);
     return ListView(
       key: const Key('runDetailList'),
-      padding: _listPadding(),
+      padding: _listPadding(centeredSide(MediaQuery.sizeOf(context).width)),
       children: [
         Row(
           children: [
@@ -1536,13 +1595,14 @@ class _StreakHomeState extends State<StreakHome>
         message: 'Completed and stopped runs will be kept here.',
       );
     }
-    return ListView.separated(
-      padding: _listPadding(),
+    return _cardList(
       itemCount: runs.length,
-      separatorBuilder: (context, index) => const SizedBox(height: 12),
-      itemBuilder: (context, index) {
+      itemBuilder: (index, bottomGap) {
         final run = runs[index];
-        return _finishedCard(_definitionFor(run)!, run);
+        return Padding(
+          padding: EdgeInsets.only(bottom: bottomGap),
+          child: _finishedCard(_definitionFor(run)!, run),
+        );
       },
     );
   }

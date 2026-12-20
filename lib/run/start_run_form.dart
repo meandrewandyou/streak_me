@@ -9,6 +9,7 @@ import 'package:streak_me/widgets/error_text.dart';
 import 'package:streak_me/widgets/glass_page.dart';
 import 'package:streak_me/widgets/reminder_field.dart';
 import 'package:streak_me/widgets/streak_mark.dart';
+import 'package:streak_me/widgets/content_width.dart';
 
 class StartRunForm extends StatefulWidget {
   const StartRunForm({
@@ -224,7 +225,12 @@ class _StartRunFormState extends State<StartRunForm> {
     return GlassPage(
       appBar: AppBar(title: const Text('Start streak')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        padding: EdgeInsets.fromLTRB(
+          centeredSide(MediaQuery.sizeOf(context).width),
+          8,
+          centeredSide(MediaQuery.sizeOf(context).width),
+          24,
+        ),
         children: [
           GlassCard(
             child: Row(
