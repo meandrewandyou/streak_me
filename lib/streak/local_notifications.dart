@@ -14,6 +14,13 @@ const _channelId = 'streak_reminders';
 const _channelName = 'Reminders';
 const _sleepTitle = 'Still open';
 
+/// White silhouette in `android/app/src/main/res/drawable`. Android shows
+/// only the alpha of a status-bar icon, so the launcher icon would be a blob.
+const _smallIcon = 'ic_notification';
+
+/// The light theme's accent, tinting the icon in the notification shade.
+const _accent = Color(0xFF1DB57D);
+
 /// Schedules the notification plan on this device.
 final class LocalStreakNotifications {
   LocalStreakNotifications({FlutterLocalNotificationsPlugin? plugin})
@@ -28,7 +35,7 @@ final class LocalStreakNotifications {
     final local = await FlutterTimezone.getLocalTimezone();
     tz.setLocalLocation(tz.getLocation(local.identifier));
 
-    const android = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const android = AndroidInitializationSettings(_smallIcon);
     final initialized = await _plugin.initialize(
       settings: const InitializationSettings(android: android),
       onDidReceiveNotificationResponse: (response) {
@@ -203,6 +210,8 @@ NotificationDetails _questionDetails(String htmlMessage) {
       _channelId,
       _channelName,
       channelDescription: 'Check-in questions and bedtime reminders',
+      icon: _smallIcon,
+      color: _accent,
       importance: Importance.max,
       priority: Priority.high,
       styleInformation: BigTextStyleInformation(
@@ -224,6 +233,8 @@ NotificationDetails _sleepDetails() {
       _channelId,
       _channelName,
       channelDescription: 'Check-in questions and bedtime reminders',
+      icon: _smallIcon,
+      color: _accent,
       importance: Importance.max,
       priority: Priority.high,
     ),
