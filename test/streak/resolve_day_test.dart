@@ -114,6 +114,29 @@ void main() {
     expect(met.outcome, isNull);
   });
 
+  test('an any-day week can be saved entirely on its last day', () {
+    const schedule = WeeklyAnyDaysSchedule(3);
+    for (final end in [null, sunday]) {
+      final lastDay = score(
+        start: monday,
+        now: sunday,
+        schedule: schedule,
+        endDate: end,
+      );
+      expect(lastDay.status, RunStatus.active);
+
+      final after = score(
+        start: monday,
+        now: nextMonday,
+        schedule: schedule,
+        endDate: end,
+        logs: [sunday, sunday, sunday],
+      );
+      expect(after.status, end == null ? RunStatus.active : RunStatus.ended);
+      expect(after.outcome, end == null ? isNull : RunOutcome.succeeded);
+    }
+  });
+
   test('a Sunday week start evaluates the week on Saturday', () {
     final missed = score(
       start: monday,

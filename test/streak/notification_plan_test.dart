@@ -177,10 +177,40 @@ void main() {
       ]);
     });
 
-    test('does not ask Saturday when none are done', () {
-      expect(on(DateTime(2026, 12, 12, 8)).questions, [
-        _question(DateTime.utc(2026, 12, 18)),
-      ]);
+    test('keeps asking through Sunday when more is owed than days left', () {
+      for (final day in [12, 13]) {
+        expect(on(DateTime(2026, 12, day, 8)).questions, [
+          _question(DateTime.utc(2026, 12, day)),
+        ]);
+      }
+    });
+
+    test('catches up with several check-ins on Sunday', () {
+      final sunday = DateTime.utc(2026, 12, 13);
+      expect(
+        on(
+          DateTime(2026, 12, 13, 8),
+          checkIns: [for (var i = 0; i < 2; i++) _checkIn(sunday)],
+        ).questions,
+        [_question(sunday)],
+      );
+      expect(
+        on(
+          DateTime(2026, 12, 13, 8),
+          checkIns: [for (var i = 0; i < 3; i++) _checkIn(sunday)],
+        ).questions,
+        [_question(DateTime.utc(2026, 12, 18))],
+      );
+    });
+
+    test('counts only the days before a goal inside the week', () {
+      final plan = _plan(
+        now: DateTime(2026, 12, 7, 8),
+        definitions: [_definition(schedule: const WeeklyAnyDaysSchedule(2))],
+        runs: [_run(startDate: '2026-12-07', plannedEndDate: '2026-12-09')],
+      );
+
+      expect(plan.questions, [_question(DateTime.utc(2026, 12, 8))]);
     });
 
     test('asks Saturday when one is done', () {
@@ -224,14 +254,14 @@ void main() {
       expect(plan.questions, [_question(DateTime.utc(2026, 12, 7))]);
     });
 
-    test('asks no day when eight are required', () {
+    test('asks Monday when eight are required', () {
       final plan = _plan(
         now: DateTime(2026, 12, 7, 8),
         definitions: [_definition(schedule: const WeeklyAnyDaysSchedule(8))],
         runs: [_run(startDate: '2026-12-07')],
       );
 
-      expect(plan.questions, isEmpty);
+      expect(plan.questions, [_question(DateTime.utc(2026, 12, 7))]);
     });
   });
 

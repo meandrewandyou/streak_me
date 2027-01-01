@@ -346,8 +346,10 @@ bool _dueOn({
     case WeeklyAnyDaysSchedule(:final weeklyCount):
       final still =
           weeklyCount - _countInWeek(checkIns, run.id, day, weekStartsOn);
-      final left = _daysLeft(day, weekStartsOn);
-      return still >= 1 && still == left;
+      final left = _daysLeft(day, weekStartsOn, goal);
+      // Several check-ins fit in one day, so a run that owes more than one a
+      // day can still be saved until the week ends.
+      return still >= 1 && still >= left;
   }
 }
 
@@ -386,8 +388,11 @@ int _countInWeek(
   return count;
 }
 
-int _daysLeft(DateTime day, Weekday weekStartsOn) {
-  final end = _addDays(_weekStart(day, weekStartsOn), 6);
+/// The days left to log in this week, counting [day]. A [goal] inside the
+/// week cuts it short.
+int _daysLeft(DateTime day, Weekday weekStartsOn, DateTime? goal) {
+  var end = _addDays(_weekStart(day, weekStartsOn), 6);
+  if (goal != null && goal.isBefore(end)) end = goal;
   return end.difference(day).inDays + 1;
 }
 
