@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:streak_me/streak/check_in.dart';
 import 'package:streak_me/streak/check_in_photo.dart';
+import 'package:streak_me/streak/run.dart';
 
 void main() {
   group('checkInPhotoRelativePath', () {
@@ -288,23 +289,101 @@ void main() {
       );
     });
   });
+
+  group('streakPhotoProgress', () {
+    final first = _photo('a', day: '2026-01-05', index: 0, run: 'old');
+    final second = _photo('b', day: '2026-01-09', index: 0, run: 'old');
+    final third = _photo('c', day: '2026-03-02', index: 0, run: 'now');
+    final fourth = _photo('d', day: '2026-03-08', index: 0, run: 'now');
+    final other = _photo('e', day: '2025-01-01', index: 0, run: 'other');
+    final old = _run('old', 'read', '2026-01-05', endedOn: '2026-01-09');
+    final now = _run('now', 'read', '2026-03-02');
+    final foreign = _run('other', 'walk', '2025-01-01');
+
+    test('spans the first run to the active one', () {
+      final progress = streakPhotoProgress(
+        definitionId: 'read',
+        runs: [now, foreign, old],
+        checkIns: [other, fourth, first, third, second],
+      );
+      expect(progress.current, (earliest: third, latest: fourth));
+      expect(progress.allTime, (earliest: first, latest: fourth));
+    });
+
+    test('ends at the last finished run when none is active', () {
+      final progress = streakPhotoProgress(
+        definitionId: 'read',
+        runs: [old],
+        checkIns: [second, first],
+      );
+      expect(progress.current, isNull);
+      expect(progress.allTime, (earliest: first, latest: second));
+    });
+
+    test('joins one photo from each of two runs', () {
+      final progress = streakPhotoProgress(
+        definitionId: 'read',
+        runs: [old, now],
+        checkIns: [first, third],
+      );
+      expect(progress.current, isNull);
+      expect(progress.allTime, (earliest: first, latest: third));
+    });
+
+    test('needs two photos', () {
+      final progress = streakPhotoProgress(
+        definitionId: 'read',
+        runs: [now, foreign],
+        checkIns: [third, other],
+      );
+      expect(progress.current, isNull);
+      expect(progress.allTime, isNull);
+    });
+  });
 }
 
-CheckIn _photo(String id, {required String day, required int index}) {
+CheckIn _photo(
+  String id, {
+  required String day,
+  required int index,
+  String run = 'read',
+}) {
   return _plain(
     id,
     day: day,
     index: index,
+    run: run,
   ).withPhoto('check-in-photos/read/$id.jpg');
 }
 
-CheckIn _plain(String id, {required String day, required int index}) {
+CheckIn _plain(
+  String id, {
+  required String day,
+  required int index,
+  String run = 'read',
+}) {
   return CheckIn.fromJson({
     'id': id,
     'updatedAt': '2026-11-28T08:00:00.000Z',
-    'runId': 'read',
+    'runId': run,
     'calendarDay': day,
     'indexWithinDay': index,
     'loggedAt': '2026-11-28T08:00:00.000Z',
+  });
+}
+
+Run _run(String id, String definitionId, String start, {String? endedOn}) {
+  return Run.fromJson({
+    'id': id,
+    'createdAt': '${start}T08:00:00.000Z',
+    'updatedAt': '${start}T08:00:00.000Z',
+    'definitionId': definitionId,
+    'startDate': start,
+    'status': endedOn == null ? 'active' : 'ended',
+    if (endedOn != null) ...{
+      'outcome': 'endedOpen',
+      'endedAt': '${endedOn}T08:00:00.000Z',
+      'endedOn': endedOn,
+    },
   });
 }

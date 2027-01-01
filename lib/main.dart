@@ -68,8 +68,12 @@ Future<void> main() async {
       saveSettings: settings.save,
       notifications: notifications,
       photoDirectory: directory,
-      updateTodayWidget: (plan, theme) =>
-          publishTodayWidget(directory: directory, plan: plan, theme: theme),
+      updateTodayWidget: (plan, theme, language) => publishTodayWidget(
+        directory: directory,
+        plan: plan,
+        theme: theme,
+        language: language,
+      ),
     ),
   );
 }

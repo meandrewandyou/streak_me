@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:streak_me/l10n/l10n.dart';
 import 'package:streak_me/streak/definition.dart';
 import 'package:streak_me/streak/run.dart';
 import 'package:streak_me/theme.dart';
@@ -257,7 +258,7 @@ class _EditStreakFormState extends State<EditStreakForm> {
       if (mounted) {
         setState(() {
           _saving = false;
-          _saveError = 'The streak could not be saved.';
+          _saveError = context.l10n.streakSaveFailed;
         });
       }
       FlutterError.reportError(
@@ -279,7 +280,7 @@ class _EditStreakFormState extends State<EditStreakForm> {
     DefinitionValidationCode code,
   ) {
     for (final error in result.errors) {
-      if (error.code == code) return 'Enter a name.';
+      if (error.code == code) return context.l10n.errorEmptyName;
     }
     return null;
   }
@@ -289,7 +290,7 @@ class _EditStreakFormState extends State<EditStreakForm> {
     for (final error in result.errors) {
       if (error.code == DefinitionValidationCode.countBelowOne ||
           error.code == DefinitionValidationCode.belowBaseline) {
-        return 'Enter at least ${_floorFor(null)}.';
+        return context.l10n.errorAtLeast(_floorFor(null));
       }
     }
     return null;
@@ -298,7 +299,7 @@ class _EditStreakFormState extends State<EditStreakForm> {
   String? _daysErrorText(DefinitionReviseRejected result) {
     for (final error in result.errors) {
       if (error.code == DefinitionValidationCode.fewerWeekdaysThanBaseline) {
-        return 'No backing down!';
+        return context.l10n.noBackingDown;
       }
     }
     return null;
@@ -318,7 +319,7 @@ class _EditStreakFormState extends State<EditStreakForm> {
         continue;
       }
       final weekday = selected[index];
-      errors[weekday] = 'Enter at least ${_floorFor(weekday)}.';
+      errors[weekday] = context.l10n.errorAtLeast(_floorFor(weekday));
     }
     return errors;
   }
@@ -334,7 +335,7 @@ class _EditStreakFormState extends State<EditStreakForm> {
     final count = _count;
     final valueName = definition.valueName;
     return GlassPage(
-      appBar: AppBar(title: const Text('Edit streak')),
+      appBar: AppBar(title: Text(context.l10n.editStreak)),
       body: ListView(
         padding: EdgeInsets.fromLTRB(
           centeredSide(MediaQuery.sizeOf(context).width),
@@ -350,7 +351,7 @@ class _EditStreakFormState extends State<EditStreakForm> {
               focusNode: _nameFocus,
               textCapitalization: TextCapitalization.sentences,
               decoration: InputDecoration(
-                labelText: 'Name',
+                labelText: context.l10n.name,
                 prefixIcon: const Icon(Icons.edit_note_rounded),
                 errorText: _nameError,
               ),
@@ -361,9 +362,12 @@ class _EditStreakFormState extends State<EditStreakForm> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const FieldLabel('Schedule'),
+                FieldLabel(context.l10n.schedule),
                 if (locked) ...[
-                  Text(describeSchedule(schedule), style: text.titleSmall),
+                  Text(
+                    describeSchedule(context.l10n, schedule),
+                    style: text.titleSmall,
+                  ),
                   const SizedBox(height: 10),
                   Row(
                     children: [
@@ -371,22 +375,25 @@ class _EditStreakFormState extends State<EditStreakForm> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          "The schedule can't change while a run is active.",
+                          context.l10n.scheduleLocked,
                           style: text.bodySmall?.copyWith(color: palette.muted),
                         ),
                       ),
                     ],
                   ),
                 ] else
-                  Text(shapeWords(schedule), style: text.titleSmall),
+                  Text(
+                    shapeWords(context.l10n, schedule),
+                    style: text.titleSmall,
+                  ),
                 if (showCount && count != null) ...[
                   const SizedBox(height: 14),
                   countEditor(
                     controller: count,
                     fieldKey: const Key('editStreakCount'),
                     label: schedule is DailySchedule
-                        ? 'Times per day'
-                        : 'Times per week',
+                        ? context.l10n.timesPerDay
+                        : context.l10n.timesPerWeek,
                     errorText: _countError,
                     floor: _floorFor(null),
                     onEdited: () => setState(() => _countError = null),
@@ -403,7 +410,9 @@ class _EditStreakFormState extends State<EditStreakForm> {
                       const SizedBox(height: 10),
                       countEditor(
                         controller: controller,
-                        label: 'Times on ${weekdayName(weekday)}',
+                        label: context.l10n.timesOn(
+                          weekdayName(context.l10n, weekday),
+                        ),
                         errorText: _dayErrors[weekday],
                         floor: _floorFor(weekday),
                         onEdited: () =>
@@ -427,7 +436,7 @@ class _EditStreakFormState extends State<EditStreakForm> {
             const SizedBox(height: 12),
             GlassCard(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: FactRows(facts: [('Tracks', valueName)]),
+              child: FactRows(facts: [(context.l10n.tracks, valueName)]),
             ),
           ],
           if (_saveError != null) ErrorText(_saveError!),
@@ -437,7 +446,7 @@ class _EditStreakFormState extends State<EditStreakForm> {
         child: FilledButton(
           key: const Key('saveStreakEdit'),
           onPressed: _saving ? null : _submit,
-          child: const Text('Save changes'),
+          child: Text(context.l10n.saveChanges),
         ),
       ),
     );

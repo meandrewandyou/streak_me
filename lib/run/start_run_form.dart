@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:streak_me/l10n/l10n.dart';
 import 'package:streak_me/streak/definition.dart';
 import 'package:streak_me/streak/run.dart';
 import 'package:streak_me/theme.dart';
@@ -82,7 +83,7 @@ class _StartRunFormState extends State<StartRunForm> {
     if (!mounted || picked == null) return;
     setState(() {
       _pickedStartDate = picked;
-      _startDate.text = formatDate(picked);
+      _startDate.text = formatDate(context.l10n, picked);
       _dateError = null;
       _endDateError = null;
     });
@@ -105,7 +106,7 @@ class _StartRunFormState extends State<StartRunForm> {
     if (!mounted || picked == null) return;
     setState(() {
       _pickedEndDate = picked;
-      _endDate.text = formatDate(picked);
+      _endDate.text = formatDate(context.l10n, picked);
       _endDateError = null;
     });
   }
@@ -143,14 +144,14 @@ class _StartRunFormState extends State<StartRunForm> {
     String? endDateError;
     if (_asksForEnd) {
       if (endDate == null) {
-        endDateError = 'Choose an end date.';
+        endDateError = context.l10n.errorNoEndDate;
       } else if (startDate != null && isBeforeCalendarDay(endDate, startDate)) {
-        endDateError = "The end date can't be before the start date.";
+        endDateError = context.l10n.errorEndBeforeStart;
       }
     }
     if (startDate == null || endDateError != null) {
       setState(() {
-        _dateError = startDate == null ? 'Choose a start date.' : null;
+        _dateError = startDate == null ? context.l10n.errorNoStartDate : null;
         _endDateError = endDateError;
         _saveError = null;
       });
@@ -178,7 +179,7 @@ class _StartRunFormState extends State<StartRunForm> {
           );
       if (beforeStart && mounted) {
         setState(() {
-          _endDateError = "The end date can't be before the start date.";
+          _endDateError = context.l10n.errorEndBeforeStart;
           _saveError = null;
         });
       }
@@ -201,7 +202,7 @@ class _StartRunFormState extends State<StartRunForm> {
       if (mounted) {
         setState(() {
           _saving = false;
-          _saveError = 'The streak could not be saved.';
+          _saveError = context.l10n.streakSaveFailed;
         });
       }
       FlutterError.reportError(
@@ -223,7 +224,7 @@ class _StartRunFormState extends State<StartRunForm> {
     final text = Theme.of(context).textTheme;
     final palette = StreakPalette.of(context);
     return GlassPage(
-      appBar: AppBar(title: const Text('Start streak')),
+      appBar: AppBar(title: Text(context.l10n.startStreak)),
       body: ListView(
         padding: EdgeInsets.fromLTRB(
           centeredSide(MediaQuery.sizeOf(context).width),
@@ -244,7 +245,10 @@ class _StartRunFormState extends State<StartRunForm> {
                       Text(widget.definition.name, style: text.titleMedium),
                       const SizedBox(height: 2),
                       Text(
-                        describeSchedule(widget.definition.schedule),
+                        describeSchedule(
+                          context.l10n,
+                          widget.definition.schedule,
+                        ),
                         style: text.bodySmall?.copyWith(color: palette.muted),
                       ),
                     ],
@@ -265,12 +269,12 @@ class _StartRunFormState extends State<StartRunForm> {
                   enableInteractiveSelection: false,
                   onTap: _pickStartDate,
                   decoration: InputDecoration(
-                    labelText: 'Start date',
-                    hintText: 'Pick a day',
+                    labelText: context.l10n.startDate,
+                    hintText: context.l10n.pickADay,
                     prefixIcon: const Icon(Icons.play_circle_outline_rounded),
                     errorText: _dateError,
                     suffixIcon: IconButton(
-                      tooltip: 'Choose start date',
+                      tooltip: context.l10n.chooseStartDate,
                       onPressed: _pickStartDate,
                       icon: const Icon(Icons.calendar_month_rounded),
                     ),
@@ -286,14 +290,13 @@ class _StartRunFormState extends State<StartRunForm> {
                     enableInteractiveSelection: false,
                     onTap: _pickEndDate,
                     decoration: InputDecoration(
-                      labelText: 'End date',
-                      hintText: 'Pick a day',
-                      helperText:
-                          'A sprint asks for an end each time you start.',
+                      labelText: context.l10n.endDate,
+                      hintText: context.l10n.pickADay,
+                      helperText: context.l10n.sprintEndHelp,
                       prefixIcon: const Icon(Icons.flag_outlined),
                       errorText: _endDateError,
                       suffixIcon: IconButton(
-                        tooltip: 'Choose end date',
+                        tooltip: context.l10n.chooseEndDate,
                         onPressed: _pickEndDate,
                         icon: const Icon(Icons.calendar_month_rounded),
                       ),
@@ -317,7 +320,7 @@ class _StartRunFormState extends State<StartRunForm> {
           key: const Key('saveRun'),
           onPressed: _saving ? null : _submit,
           icon: const Icon(Icons.play_arrow_rounded),
-          label: const Text('Start streak'),
+          label: Text(context.l10n.startStreak),
         ),
       ),
     );

@@ -184,12 +184,41 @@ void main() {
       {'theme': 'system'},
       {'theme': 'maybe'},
       {'theme': null},
+      {'language': 'de'},
+      {'language': null},
     ]) {
       expect(
         () => Settings.fromJson({...base, ...extra}),
         throwsFormatException,
       );
     }
+  });
+
+  test('a chosen language is kept until it is cleared', () {
+    final first = Settings.initial(now: () => DateTime.utc(2026, 12, 7));
+    expect(first.language, isNull);
+    expect(first.toJson().containsKey('language'), isFalse);
+
+    final russian = first.withLanguage(
+      updatedAt: DateTime.utc(2026, 12, 8),
+      language: AppLanguage.ru,
+    );
+    expect(Settings.fromJson(russian.toJson()), russian);
+    expect(
+      russian
+          .withTheme(
+            updatedAt: DateTime.utc(2026, 12, 9),
+            theme: ThemePreference.dark,
+          )
+          .language,
+      AppLanguage.ru,
+    );
+
+    final device = russian.withLanguage(
+      updatedAt: DateTime.utc(2026, 12, 9),
+      language: null,
+    );
+    expect(device.toJson().containsKey('language'), isFalse);
   });
 
   test('rejects a window whose end is not after its start', () {

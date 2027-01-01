@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:streak_me/l10n/l10n.dart';
 import 'package:streak_me/streak/app_settings.dart';
 import 'package:streak_me/streak/check_in.dart';
 import 'package:streak_me/streak/check_in_photo.dart';
@@ -114,8 +115,8 @@ class _LogCheckInFormState extends State<LogCheckInForm> {
         setState(() {
           _picking = false;
           _photoError = denied
-              ? 'Allow camera access to add a photo.'
-              : 'The photo could not be added.';
+              ? context.l10n.cameraDenied
+              : context.l10n.photoFailed;
         });
       }
       if (denied) return;
@@ -142,7 +143,7 @@ class _LogCheckInFormState extends State<LogCheckInForm> {
     setState(() {
       _picking = false;
       if (accepted == null) {
-        _photoError = 'The photo could not be added.';
+        _photoError = context.l10n.photoFailed;
       } else {
         _preview = accepted;
         _photoError = null;
@@ -158,7 +159,7 @@ class _LogCheckInFormState extends State<LogCheckInForm> {
       final parsed = _parseCheckInValue(_value.text);
       if (parsed == null) {
         setState(() {
-          _valueError = 'Enter a number.';
+          _valueError = context.l10n.errorNotANumber;
           _saveError = null;
         });
         _valueFocus.requestFocus();
@@ -189,7 +190,7 @@ class _LogCheckInFormState extends State<LogCheckInForm> {
           );
     if (preview != null &&
         (relative == null || widget.photoDirectory == null)) {
-      setState(() => _photoError = 'The photo could not be added.');
+      setState(() => _photoError = context.l10n.photoFailed);
       return;
     }
 
@@ -205,7 +206,7 @@ class _LogCheckInFormState extends State<LogCheckInForm> {
         if (mounted) {
           setState(() {
             _saving = false;
-            _photoError = 'The photo could not be added.';
+            _photoError = context.l10n.photoFailed;
           });
         }
         FlutterError.reportError(
@@ -246,7 +247,7 @@ class _LogCheckInFormState extends State<LogCheckInForm> {
       if (mounted) {
         setState(() {
           _saving = false;
-          _saveError = 'The check-in could not be saved.';
+          _saveError = context.l10n.checkInSaveFailed;
         });
       }
       FlutterError.reportError(
@@ -275,7 +276,7 @@ class _LogCheckInFormState extends State<LogCheckInForm> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            formatLongDay(_today()).toUpperCase(),
+            formatLongDay(context.l10n, _today()).toUpperCase(),
             style: text.labelSmall?.copyWith(color: palette.accentInk),
           ),
           const SizedBox(height: 6),
@@ -291,8 +292,9 @@ class _LogCheckInFormState extends State<LogCheckInForm> {
             MessageBanner(
               icon: Icons.schedule_rounded,
               tone: GlassTint.neutral,
-              message:
-                  'This run starts on ${formatDate(widget.run.startDate)}.',
+              message: context.l10n.runStartsOn(
+                formatDate(context.l10n, widget.run.startDate),
+              ),
             ),
             const SizedBox(height: 14),
           ],
@@ -316,7 +318,7 @@ class _LogCheckInFormState extends State<LogCheckInForm> {
             ),
             const SizedBox(height: 18),
           ],
-          const FieldLabel('Photo (optional)'),
+          FieldLabel(context.l10n.photoOptional),
           if (preview != null) ...[
             ClipRRect(
               borderRadius: const BorderRadius.all(Radius.circular(16)),
@@ -326,7 +328,7 @@ class _LogCheckInFormState extends State<LogCheckInForm> {
                 height: 160,
                 width: double.infinity,
                 fit: BoxFit.cover,
-                semanticLabel: 'Selected check-in photo',
+                semanticLabel: context.l10n.selectedPhoto,
                 errorBuilder: (context, error, stackTrace) =>
                     const SizedBox.shrink(),
               ),
@@ -342,7 +344,7 @@ class _LogCheckInFormState extends State<LogCheckInForm> {
                       ? null
                       : () => _pick(CheckInPhotoSource.camera),
                   icon: const Icon(Icons.photo_camera_outlined),
-                  label: const Text('Camera'),
+                  label: Text(context.l10n.camera),
                 ),
               ),
               const SizedBox(width: 10),
@@ -353,7 +355,7 @@ class _LogCheckInFormState extends State<LogCheckInForm> {
                       ? null
                       : () => _pick(CheckInPhotoSource.library),
                   icon: const Icon(Icons.photo_library_outlined),
-                  label: const Text('Gallery'),
+                  label: Text(context.l10n.gallery),
                 ),
               ),
             ],
@@ -372,7 +374,7 @@ class _LogCheckInFormState extends State<LogCheckInForm> {
           key: const Key('saveCheckIn'),
           onPressed: _busy ? null : _submit,
           icon: const Icon(Icons.check_rounded),
-          label: const Text('Done'),
+          label: Text(context.l10n.checkInDone),
         ),
       ],
     );

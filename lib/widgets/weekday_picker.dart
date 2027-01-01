@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:streak_me/l10n/l10n.dart';
 import 'package:streak_me/streak/definition.dart';
 import 'package:streak_me/theme.dart';
 import 'package:streak_me/ui/calendar_text.dart';
+import 'package:streak_me/ui/streak_copy.dart';
 
 class WeekdayPicker extends StatelessWidget {
   const WeekdayPicker({
@@ -22,10 +24,10 @@ class WeekdayPicker extends StatelessWidget {
       children: [
         for (final weekday in Weekday.values)
           Tooltip(
-            message: weekdayName(weekday),
+            message: weekdayName(context.l10n, weekday),
             child: Semantics(
               checked: selected.contains(weekday),
-              label: weekdayName(weekday),
+              label: weekdayName(context.l10n, weekday),
               excludeSemantics: true,
               child: InkResponse(
                 key: ValueKey('weekday-${weekday.name}'),
@@ -43,7 +45,9 @@ class WeekdayPicker extends StatelessWidget {
                         : palette.faint,
                   ),
                   child: Text(
-                    weekdayShort(weekday).substring(0, 2),
+                    capitalized(
+                      weekdayShort(context.l10n, weekday).substring(0, 2),
+                    ),
                     style: text.labelMedium?.copyWith(
                       fontWeight: FontWeight.w700,
                       color: selected.contains(weekday)

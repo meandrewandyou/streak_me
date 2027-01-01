@@ -1,8 +1,10 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:streak_me/l10n/l10n.dart';
 import 'package:streak_me/streak/run_progress.dart';
 import 'package:streak_me/theme.dart';
+import 'package:streak_me/ui/streak_copy.dart';
 
 /// The active-list ring: check-in progress, and the count in the middle.
 ///
@@ -93,7 +95,7 @@ class _TodayRingState extends State<TodayRing>
     final progress = widget.progress;
     return Semantics(
       container: true,
-      label: progress.semantics,
+      label: progressSemantics(context.l10n, progress),
       excludeSemantics: true,
       child: AnimatedBuilder(
         animation: _fill,

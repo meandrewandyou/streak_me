@@ -1,4 +1,7 @@
+import 'dart:ui';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:streak_me/l10n/app_localizations.dart';
 import 'package:streak_me/streak/definition.dart';
 import 'package:streak_me/streak/notification_answer.dart';
 import 'package:streak_me/streak/run.dart';
@@ -26,17 +29,19 @@ void main() {
   }
 
   test('the question names the streak', () {
+    final en = lookupAppLocalizations(const Locale('en'));
+    final ru = lookupAppLocalizations(const Locale('ru'));
     expect(
-      questionMessage('Reading'),
-      'Your Reading streak awaits a check-in. Proceed now?',
-    );
-    expect(
-      questionMessageHtml('Reading'),
+      questionMessageHtml(en, 'Reading'),
       'Your <b>Reading</b> streak awaits a check-in. Proceed now?',
     );
     expect(
-      questionMessageHtml('A & B'),
+      questionMessageHtml(en, 'A & B'),
       'Your <b>A &amp; B</b> streak awaits a check-in. Proceed now?',
+    );
+    expect(
+      questionMessageHtml(ru, 'Чтение'),
+      'Серия «<b>Чтение</b>» ждёт отметки. Перейти сейчас?',
     );
   });
 

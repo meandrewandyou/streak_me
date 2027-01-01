@@ -20,11 +20,12 @@ import android.widget.RemoteViews
 import org.json.JSONObject
 import java.io.File
 import java.util.Calendar
+import java.util.Locale
 
 /** Sent by the midnight alarm; redraws both widget kinds. */
 private const val ACTION_REFRESH = "com.example.streak_me.REFRESH_WIDGETS"
 
-/** The one-line widget. It also receives the clock and midnight broadcasts. */
+/** The one-line widget. It also receives the clock, midnight and language broadcasts. */
 class TodayWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(
         context: Context,
@@ -43,7 +44,8 @@ class TodayWidgetProvider : AppWidgetProvider() {
         if (intent.action == ACTION_REFRESH ||
             intent.action == Intent.ACTION_DATE_CHANGED ||
             intent.action == Intent.ACTION_TIME_CHANGED ||
-            intent.action == Intent.ACTION_TIMEZONE_CHANGED
+            intent.action == Intent.ACTION_TIMEZONE_CHANGED ||
+            intent.action == Intent.ACTION_LOCALE_CHANGED
         ) {
             refreshTodayWidget(context)
         }
@@ -146,7 +148,10 @@ private fun todayWidgetViews(
     )
     views.setInt(R.id.today_mark, "setColorFilter", if (lit) colors.onMark else colors.muted)
     views.setTextColor(R.id.today_message, colors.ink)
-    views.setTextViewText(R.id.today_message, todayWidgetLine(context, today, colors))
+    views.setTextViewText(
+        R.id.today_message,
+        todayWidgetLine(inAppLanguage(context), today, colors),
+    )
     views.setOnClickPendingIntent(R.id.today_root, openApp(context, widgetId))
     return views
 }
@@ -187,15 +192,16 @@ private fun compactWidgetViews(
         )
         views.setInt(R.id.compact_mark, "setColorFilter", if (lit) colors.onMark else colors.muted)
     }
+    val texts = inAppLanguage(context)
     val spoken = when (today) {
-        is Today.Waiting -> context.resources.getQuantityString(
+        is Today.Waiting -> texts.resources.getQuantityString(
             R.plurals.compact_widget_waiting_spoken,
             today.count,
             today.count,
         )
-        Today.AllDone -> context.getString(R.string.today_widget_done)
-        Today.NoStreaks -> context.getString(R.string.today_widget_none)
-        Today.Unknown -> context.getString(R.string.today_widget_unknown)
+        Today.AllDone -> texts.getString(R.string.today_widget_done)
+        Today.NoStreaks -> texts.getString(R.string.today_widget_none)
+        Today.Unknown -> texts.getString(R.string.today_widget_unknown)
     }
     views.setContentDescription(R.id.compact_root, spoken)
     views.setOnClickPendingIntent(R.id.compact_root, openApp(context, widgetId))
@@ -259,13 +265,23 @@ private fun widgetIsDark(context: Context): Boolean {
     }
 }
 
-private fun readWidgetTheme(context: Context): String {
+private fun readWidgetTheme(context: Context): String = readSetting(context, "theme") ?: "system"
+
+/** [context] with the language chosen in Settings, or as it is to follow the device. */
+private fun inAppLanguage(context: Context): Context {
+    val language = readSetting(context, "language") ?: return context
+    val configuration = Configuration(context.resources.configuration)
+    configuration.setLocale(Locale.forLanguageTag(language))
+    return context.createConfigurationContext(configuration)
+}
+
+private fun readSetting(context: Context, name: String): String? {
     val file = File(context.filesDir, "today_widget.json")
-    if (!file.isFile) return "system"
+    if (!file.isFile) return null
     return try {
-        JSONObject(file.readText()).optString("theme", "system")
+        JSONObject(file.readText()).optString(name).ifEmpty { null }
     } catch (_: Exception) {
-        "system"
+        null
     }
 }
 
@@ -338,6 +354,7 @@ private fun todayWidgetLine(context: Context, today: Today, colors: WidgetColors
 private fun todayKey(): String {
     val calendar = Calendar.getInstance()
     return "%04d-%02d-%02d".format(
+        Locale.ROOT,
         calendar.get(Calendar.YEAR),
         calendar.get(Calendar.MONTH) + 1,
         calendar.get(Calendar.DAY_OF_MONTH),

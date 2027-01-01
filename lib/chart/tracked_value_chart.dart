@@ -4,6 +4,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:streak_me/check_in/check_in_display.dart';
 import 'package:streak_me/check_in/photo_view.dart';
+import 'package:streak_me/l10n/l10n.dart';
 import 'package:streak_me/streak/chart_days.dart';
 import 'package:streak_me/streak/check_in.dart';
 import 'package:streak_me/streak/check_in_photo.dart';
@@ -63,7 +64,9 @@ class _TrackedValueChartState extends State<TrackedValueChart> {
               width: 88,
               height: 88,
               fit: BoxFit.cover,
-              semanticLabel: 'Check-in photo, ${formatDate(day)}',
+              semanticLabel: context.l10n.checkInPhoto(
+                formatDate(context.l10n, day),
+              ),
             )
             case final picture?)
           (
@@ -99,6 +102,7 @@ class _TrackedValueChartState extends State<TrackedValueChart> {
           children: [
             Text(
               _chartTooltipText(
+                context.l10n,
                 widget.days,
                 widget.checkIns,
                 widget.valueName,
@@ -146,6 +150,7 @@ class _TrackedValueChartState extends State<TrackedValueChart> {
               children: [
                 LineChart(
                   _trackedValueChartData(
+                    context.l10n,
                     widget.days,
                     plotWidth,
                     label,
@@ -242,6 +247,7 @@ class _ChartVerticalScrollState extends State<_ChartVerticalScroll> {
 }
 
 LineChartData _trackedValueChartData(
+  AppLocalizations l10n,
   List<ChartDay> days,
   double plotWidth,
   TextStyle label,
@@ -252,7 +258,7 @@ LineChartData _trackedValueChartData(
 }) {
   final scale = _chartYScale(days);
   final last = (days.length - 1).toDouble();
-  final labeled = _labeledDayIndexes(days, plotWidth, label);
+  final labeled = _labeledDayIndexes(l10n, days, plotWidth, label);
   return LineChartData(
     minX: -0.45,
     maxX: last + 0.45,
@@ -331,7 +337,7 @@ LineChartData _trackedValueChartData(
           minIncluded: false,
           maxIncluded: false,
           getTitlesWidget: (value, meta) =>
-              _chartDayTitle(days, labeled, value, label),
+              _chartDayTitle(l10n, days, labeled, value, label),
         ),
       ),
     ),
@@ -378,6 +384,7 @@ LineChartData _trackedValueChartData(
 }
 
 String _chartTooltipText(
+  AppLocalizations l10n,
   List<ChartDay> days,
   List<CheckIn> checkIns,
   String valueName,
@@ -392,13 +399,15 @@ String _chartTooltipText(
           sameCalendarDay(checkIn.calendarDay, day.day))
         checkIn,
   ]..sort((a, b) => a.indexWithinDay.compareTo(b.indexWithinDay));
-  final lines = <String>[formatDate(day.day)];
+  final lines = <String>[formatDate(l10n, day.day)];
   for (final checkIn in logged) {
     lines.add('${_chartAxisNumber(checkIn.value!.toDouble())} $valueName');
   }
   final total = day.total;
   if (logged.length > 1 && total != null) {
-    lines.add('Total ${_chartAxisNumber(total.toDouble())} $valueName');
+    lines.add(
+      l10n.chartTotal('${_chartAxisNumber(total.toDouble())} $valueName'),
+    );
   }
   return lines.join('\n');
 }
@@ -455,13 +464,14 @@ double _niceStep(double span) {
 }
 
 Set<int> _labeledDayIndexes(
+  AppLocalizations l10n,
   List<ChartDay> days,
   double plotWidth,
   TextStyle label,
 ) {
   final count = days.length;
   if (count <= 1) return {0};
-  final labelWidth = _widestDayLabel(days, label) + 8;
+  final labelWidth = _widestDayLabel(l10n, days, label) + 8;
   final width = plotWidth.isFinite && plotWidth > 0 ? plotWidth : labelWidth;
   final gap = width / (count - 1 + 0.9);
   if (gap >= labelWidth) {
@@ -482,11 +492,15 @@ Set<int> _labeledDayIndexes(
   return labeled.toSet();
 }
 
-double _widestDayLabel(List<ChartDay> days, TextStyle label) {
+double _widestDayLabel(
+  AppLocalizations l10n,
+  List<ChartDay> days,
+  TextStyle label,
+) {
   var widest = 0.0;
   for (final day in days) {
     final painter = TextPainter(
-      text: TextSpan(text: shortDay(day.day), style: label),
+      text: TextSpan(text: shortDay(l10n, day.day), style: label),
       textDirection: TextDirection.ltr,
       maxLines: 1,
     )..layout();
@@ -496,6 +510,7 @@ double _widestDayLabel(List<ChartDay> days, TextStyle label) {
 }
 
 Widget _chartDayTitle(
+  AppLocalizations l10n,
   List<ChartDay> days,
   Set<int> labeled,
   double value,
@@ -508,7 +523,7 @@ Widget _chartDayTitle(
   if (index < 0 || index >= days.length) return const SizedBox.shrink();
   return Padding(
     padding: const EdgeInsets.only(top: 6),
-    child: Text(shortDay(days[index].day), style: label),
+    child: Text(shortDay(l10n, days[index].day), style: label),
   );
 }
 

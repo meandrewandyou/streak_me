@@ -1,10 +1,10 @@
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:streak_me/l10n/l10n.dart';
 import 'package:streak_me/check_in/check_in_display.dart';
 import 'package:streak_me/check_in/photo_card.dart';
 import 'package:streak_me/streak/check_in.dart';
-import 'package:streak_me/streak/streak_stats.dart';
 import 'package:streak_me/theme.dart';
 import 'package:streak_me/widgets/status_pill.dart';
 
@@ -13,12 +13,14 @@ import 'package:streak_me/widgets/status_pill.dart';
 class ProgressReveal extends StatelessWidget {
   const ProgressReveal({
     super.key,
+    required this.title,
     required this.animation,
     required this.earliest,
     required this.latest,
     required this.photoDirectory,
   });
 
+  final String title;
   final Animation<double> animation;
   final CheckIn earliest;
   final CheckIn latest;
@@ -54,7 +56,11 @@ class ProgressReveal extends StatelessWidget {
           children: [
             FadeTransition(
               opacity: settle,
-              child: Text('Progress so far', style: text.headlineSmall),
+              child: Text(
+                title,
+                style: text.headlineSmall,
+                textAlign: TextAlign.center,
+              ),
             ),
             const SizedBox(height: 28),
             Row(
@@ -68,7 +74,7 @@ class ProgressReveal extends StatelessWidget {
                   shift: const Offset(10, 0),
                   child: PhotoCard(
                     checkIn: earliest,
-                    caption: "How it's started",
+                    caption: context.l10n.howItStarted,
                     photoDirectory: photoDirectory,
                     width: cardWidth,
                   ),
@@ -80,7 +86,7 @@ class ProgressReveal extends StatelessWidget {
                   shift: const Offset(-10, 18),
                   child: PhotoCard(
                     checkIn: latest,
-                    caption: "How it's going",
+                    caption: context.l10n.howItsGoing,
                     photoDirectory: photoDirectory,
                     width: cardWidth,
                     highlight: true,
@@ -96,14 +102,14 @@ class ProgressReveal extends StatelessWidget {
                   StatusPill(
                     icon: Icons.auto_awesome_rounded,
                     label: apart == 0
-                        ? 'Same day'
-                        : '${dayLengthPhrase(apart)} later',
+                        ? context.l10n.sameDay
+                        : context.l10n.daysLater(apart),
                     tone: GlassTint.success,
                   ),
                   const SizedBox(height: 12),
                   TextButton(
                     onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Close'),
+                    child: Text(context.l10n.close),
                   ),
                 ],
               ),

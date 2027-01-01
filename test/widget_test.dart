@@ -2578,6 +2578,93 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('My Streaks offers current and all-time photo progress', (
+    tester,
+  ) async {
+    final definition = _made(schedule: const DailySchedule(1));
+    final photos = _freshDir('check-in-all-time-photo');
+    final checkIns = <CheckIn>[];
+    for (final (id, runId, day) in [
+      ('old', 'run-1', DateTime.utc(2026, 3, 2)),
+      ('first', 'run-2', DateTime.utc(2026, 3, 10)),
+      ('last', 'run-2', DateTime.utc(2026, 3, 11)),
+    ]) {
+      checkIns.add(
+        await _photoCheckIn(
+          directory: photos,
+          definitionId: definition.id,
+          runId: runId,
+          day: day,
+          startDate: day,
+          id: id,
+          bytes: _tinyPng,
+        ),
+      );
+    }
+
+    await _pumpWithRuns(
+      tester,
+      definitions: [definition],
+      runs: [
+        _endedOpenRun(definition.id),
+        _startedRun(definition.id, DateTime.utc(2026, 3, 10), id: 'run-2'),
+      ],
+      checkIns: checkIns,
+      now: DateTime.utc(2026, 3, 12, 9),
+      photoDirectory: photos,
+    );
+    await tester.pumpAndSettle();
+
+    final button = find.byKey(ValueKey('photo-progress-${definition.id}'));
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Current streak'));
+    await tester.pumpAndSettle();
+    expect(find.text('Progress so far'), findsOneWidget);
+    expect(find.text('1 day later'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('All time'));
+    await tester.pumpAndSettle();
+    expect(find.text('All-time progress'), findsOneWidget);
+    expect(find.text('9 days later'), findsOneWidget);
+  });
+
+  testWidgets('choosing Russian in Settings translates the app', (
+    tester,
+  ) async {
+    Settings? saved;
+    await tester.pumpWidget(
+      StreakApp(
+        loadDefinitions: () async => [_made(schedule: const DailySchedule(1))],
+        saveDefinitions: (_) async {},
+        loadRuns: _loadNoRuns,
+        saveRuns: _saveNoRuns,
+        loadCheckIns: _loadNoCheckIns,
+        saveCheckIns: _saveNoCheckIns,
+        loadSettings: () async =>
+            Settings.initial(now: () => DateTime.utc(2026, 12, 7)),
+        saveSettings: (settings) async => saved = settings,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Русский'));
+    await tester.tap(find.text('Русский'));
+    await tester.ensureVisible(find.text('Save'));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(saved!.language, AppLanguage.ru);
+    expect(find.text('Серии'), findsOneWidget);
+    expect(find.text('1 раз в день'), findsOneWidget);
+    expect(find.text('Streaks'), findsNothing);
+  });
+
   testWidgets('one photo check-in shows no progress reveal', (tester) async {
     final definition = _made(schedule: const DailySchedule(1));
     final photos = _freshDir('check-in-progress-single');

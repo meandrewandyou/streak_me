@@ -40,6 +40,7 @@ and installed dependencies before adding machinery.
 - Names: snake_case files, PascalCase types, lowerCamelCase members and constants.
 - Prefer `StatelessWidget` and `StatefulWidget`. Do not add a state-management or storage package until a feature needs it.
 - Analyzer: `flutter analyze`, using `package:flutter_lints/flutter.yaml`. Format with `dart format .`.
+- User-facing text lives in `lib/l10n/app_en.arb` and `app_ru.arb`, read through `context.l10n`. Add every new text to both, then run `flutter gen-l10n`. The home-screen widgets use `values/strings.xml` and `values-ru/strings.xml`.
 - Look: frosted glass cards over a soft colored backdrop, in light and dark themes. Green accent for success, coral for danger, rounded shapes, and Plus Jakarta Sans type. Colors live in `StreakPalette` and shared glass widgets in `lib/theme.dart`.
 - Local storage and input validation are not implemented yet. Choose them with the feature that needs them.
 

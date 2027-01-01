@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:streak_me/l10n/l10n.dart';
 import 'package:streak_me/theme.dart';
 
 class NewStreakButton extends StatelessWidget {
@@ -23,7 +24,7 @@ class NewStreakButton extends StatelessWidget {
       ),
       child: IconButton(
         key: const Key('newStreak'),
-        tooltip: 'New streak',
+        tooltip: context.l10n.newStreak,
         onPressed: onPressed,
         iconSize: 30,
         style: IconButton.styleFrom(

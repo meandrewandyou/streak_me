@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:streak_me/l10n/l10n.dart';
 import 'package:streak_me/theme.dart';
 
 /// Check-in control for a sprint day that asks for more than one log.
@@ -26,7 +27,7 @@ class FillCheckInButton extends StatelessWidget {
     final fraction = requiredCount <= 0
         ? 0.0
         : (logged / requiredCount).clamp(0.0, 1.0);
-    final label = 'Check in ($logged/$requiredCount)';
+    final label = context.l10n.checkInProgress(logged, requiredCount);
     return Semantics(
       container: true,
       button: true,

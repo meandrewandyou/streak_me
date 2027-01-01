@@ -60,22 +60,6 @@ final class RunProgress {
     if (unit == ProgressUnit.week) return true;
     return goal != null && !checkInCount;
   }
-
-  String get semantics {
-    final goal = this.goal;
-    if (checkInCount && goal != null) {
-      final noun = goal == 1 ? 'check-in' : 'check-ins';
-      return '$completed of $goal $noun';
-    }
-    final single = unit == ProgressUnit.day ? 'day' : 'week';
-    final plural = unit == ProgressUnit.day ? 'days' : 'weeks';
-    if (goal == null) {
-      final noun = completed == 1 ? single : plural;
-      return '$completed successful $noun';
-    }
-    final noun = goal == 1 ? single : plural;
-    return '$completed of $goal $noun';
-  }
 }
 
 /// The active-list ring for [run] on the local calendar [today].

@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:streak_me/l10n/l10n.dart';
 import 'package:streak_me/streak/definition.dart';
 import 'package:streak_me/theme.dart';
 import 'package:streak_me/widgets/error_text.dart';
@@ -38,7 +39,7 @@ class _DeleteDialogueState extends State<DeleteDialogue> {
       if (mounted) {
         setState(() {
           _saving = false;
-          _saveError = 'The streak could not be deleted.';
+          _saveError = context.l10n.streakDeleteFailed;
         });
       }
       FlutterError.reportError(
@@ -61,14 +62,13 @@ class _DeleteDialogueState extends State<DeleteDialogue> {
     return GlassAlert(
       icon: Icons.delete_outline_rounded,
       tone: GlassTint.failure,
-      title: const Text('Delete this streak?'),
+      title: Text(context.l10n.deleteTitle),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '“${widget.definition.name}” will be removed from Streaks. This '
-            "can't be undone, but its finished runs stay in History.",
+            context.l10n.deleteMessage(widget.definition.name),
             style: TextStyle(color: palette.muted),
           ),
           if (_saveError != null) ErrorText(_saveError!),
@@ -78,7 +78,7 @@ class _DeleteDialogueState extends State<DeleteDialogue> {
         TextButton(
           onPressed: _saving ? null : () => Navigator.of(context).pop(false),
           style: TextButton.styleFrom(foregroundColor: palette.muted),
-          child: const Text('Cancel'),
+          child: Text(context.l10n.cancel),
         ),
         FilledButton(
           key: const Key('confirmDelete'),
@@ -87,7 +87,7 @@ class _DeleteDialogueState extends State<DeleteDialogue> {
             backgroundColor: palette.danger,
             foregroundColor: Colors.white,
           ),
-          child: const Text('Delete'),
+          child: Text(context.l10n.delete),
         ),
       ],
     );

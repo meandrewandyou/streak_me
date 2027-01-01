@@ -1,10 +1,8 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:streak_me/l10n/l10n.dart';
 import 'package:streak_me/theme.dart';
 
-String _countTooltip(String action, String label) {
-  final lowered = label[0].toLowerCase() + label.substring(1);
-  return '$action $lowered';
-}
+String _lowered(String label) => label[0].toLowerCase() + label.substring(1);
 
 Widget countEditor({
   required TextEditingController controller,
@@ -63,8 +61,8 @@ Widget countEditor({
               ),
               IconButton(
                 tooltip: canDecrease
-                    ? _countTooltip('Decrease', label)
-                    : 'No backing down!',
+                    ? context.l10n.decreaseCount(_lowered(label))
+                    : context.l10n.noBackingDown,
                 onPressed: canDecrease
                     ? () {
                         controller.text = '${parsed - 1}';
@@ -97,7 +95,7 @@ Widget countEditor({
                 ),
               ),
               IconButton(
-                tooltip: _countTooltip('Increase', label),
+                tooltip: context.l10n.increaseCount(_lowered(label)),
                 onPressed: () {
                   final next = parsed != null && parsed > 0
                       ? parsed + 1

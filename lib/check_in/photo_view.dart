@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:streak_me/l10n/l10n.dart';
 import 'package:streak_me/check_in/check_in_display.dart';
 import 'package:streak_me/streak/check_in.dart';
 import 'package:streak_me/ui/calendar_text.dart';
@@ -44,13 +45,15 @@ Future<void> showCheckInPhoto(
     checkIn,
     photoDirectory,
     fit: BoxFit.contain,
-    semanticLabel: 'Check-in photo, ${formatDate(checkIn.calendarDay)}',
+    semanticLabel: context.l10n.checkInPhoto(
+      formatDate(context.l10n, checkIn.calendarDay),
+    ),
   );
   if (picture == null) return Future<void>.value();
   return showGeneralDialog<void>(
     context: context,
     barrierDismissible: true,
-    barrierLabel: 'Close photo',
+    barrierLabel: context.l10n.closePhoto,
     barrierColor: const Color(0xF0000000),
     pageBuilder: (context, animation, secondaryAnimation) {
       return Stack(
@@ -74,7 +77,7 @@ Future<void> showCheckInPhoto(
               alignment: Alignment.topLeft,
               child: IconButton(
                 key: const Key('closeCheckInPhoto'),
-                tooltip: 'Close photo',
+                tooltip: context.l10n.closePhoto,
                 color: const Color(0xFFFFFFFF),
                 onPressed: () => Navigator.of(context).pop(),
                 icon: const Icon(Icons.close_rounded),

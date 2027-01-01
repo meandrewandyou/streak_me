@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:streak_me/l10n/l10n.dart';
 import 'package:streak_me/home/streak_home.dart';
 import 'package:streak_me/streak/check_in.dart';
 import 'package:streak_me/streak/check_in_photo.dart';
@@ -51,6 +52,14 @@ class _StreakAppState extends State<StreakApp> {
   /// The system brightness until stored settings say otherwise.
   ThemePreference _theme = systemThemePreference();
 
+  /// Absent while the app follows the device language.
+  AppLanguage? _language;
+
+  void _showLanguage(AppLanguage? language) {
+    if (_language == language) return;
+    setState(() => _language = language);
+  }
+
   void _showTheme(ThemePreference theme) {
     if (_theme == theme) return;
     setState(() => _theme = theme);
@@ -62,6 +71,12 @@ class _StreakAppState extends State<StreakApp> {
       title: 'Streakme',
       debugShowCheckedModeBanner: false,
       theme: streakTheme(_theme),
+      locale: localeFor(_language),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
+      ],
       home: StreakHome(
         loadDefinitions: widget.loadDefinitions,
         saveDefinitions: widget.saveDefinitions,
@@ -77,6 +92,7 @@ class _StreakAppState extends State<StreakApp> {
         pickCheckInPhoto: widget.pickCheckInPhoto,
         updateTodayWidget: widget.updateTodayWidget,
         onTheme: _showTheme,
+        onLanguage: _showLanguage,
       ),
     );
   }

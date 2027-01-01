@@ -94,11 +94,9 @@ void main() {
     expect(stats.timesFailed, 1);
   });
 
-  test('the shared day count names one day and several days', () {
+  test('the shared day count includes both ends', () {
     expect(inclusiveDayCount(_day(2026, 1, 1), _day(2026, 1, 1)), 1);
     expect(inclusiveDayCount(_day(2026, 1, 1), _day(2026, 1, 2)), 2);
-    expect(dayLengthPhrase(1), '1 day');
-    expect(dayLengthPhrase(2), '2 days');
   });
 
   test('a run for another definition is ignored', () {

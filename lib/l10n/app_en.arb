@@ -1,0 +1,482 @@
+{
+  "@@locale": "en",
+  "close": "Close",
+  "back": "Back",
+  "cancel": "Cancel",
+  "save": "Save",
+  "delete": "Delete",
+  "stop": "Stop",
+  "edit": "Edit",
+  "details": "Details",
+  "name": "Name",
+  "schedule": "Schedule",
+  "dates": "Dates",
+  "greetingMorning": "Good morning",
+  "greetingAfternoon": "Good afternoon",
+  "greetingEvening": "Good evening",
+  "greetingNight": "Good night",
+  "lightTheme": "Light theme",
+  "darkTheme": "Dark theme",
+  "settings": "Settings",
+  "tabStreaks": "Streaks",
+  "tabActive": "Active",
+  "tabHistory": "History",
+  "loadingStreaks": "Loading streaks",
+  "loadFailedTitle": "Something went wrong",
+  "loadFailedMessage": "The saved streaks could not be read.",
+  "settingsSaveFailed": "Settings could not be saved.",
+  "settingsReadFailed": "Settings could not be read.",
+  "streakSaveFailed": "The streak could not be saved.",
+  "streakDeleteFailed": "The streak could not be deleted.",
+  "noStreaksTitle": "No streaks yet",
+  "noStreaksMessage": "Tap + to set up your first one.",
+  "noActiveTitle": "Nothing running",
+  "noActiveMessage": "Start one from Streaks and check in here every day.",
+  "noHistoryTitle": "Nothing finished yet",
+  "noHistoryMessage": "Completed and stopped runs will be kept here.",
+  "openStreak": "Open streak",
+  "sprint": "Sprint",
+  "inProgress": "In progress",
+  "start": "Start",
+  "startsOn": "Starts {date}",
+  "@startsOn": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "dayNumber": "Day {current}",
+  "@dayNumber": {
+    "placeholders": {
+      "current": {
+        "type": "int"
+      }
+    }
+  },
+  "dayNumberOf": "Day {current} of {total}",
+  "@dayNumberOf": {
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "weekNumber": "Week {current}",
+  "@weekNumber": {
+    "placeholders": {
+      "current": {
+        "type": "int"
+      }
+    }
+  },
+  "weekNumberOf": "Week {current} of {total}",
+  "@weekNumberOf": {
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "factType": "Type",
+  "factStarted": "Started",
+  "factGoal": "Goal",
+  "factEnded": "Ended",
+  "kindOpen": "Open-ended",
+  "kindFinite": "Fixed goal",
+  "daysLabel": "{count, plural, one{Day} other{Days}}",
+  "@daysLabel": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dayCount": "{count, plural, one{{count} day} other{{count} days}}",
+  "@dayCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "daysShort": "{count}d",
+  "@daysShort": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "checkIns": "Check-ins",
+  "checkInCount": "{count, plural, one{{count} check-in} other{{count} check-ins}}",
+  "@checkInCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "goalLength": "{count, plural, one{{count} day goal} other{{count} days goal}}",
+  "@goalLength": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "noCheckIns": "No check-ins yet.",
+  "valuePerDay": "{value} per day",
+  "@valuePerDay": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "seeYouOn": "See you on {weekday, select, monday{Monday} tuesday{Tuesday} wednesday{Wednesday} thursday{Thursday} friday{Friday} saturday{Saturday} other{Sunday}}",
+  "@seeYouOn": {
+    "placeholders": {
+      "weekday": {
+        "type": "String"
+      }
+    }
+  },
+  "doneForToday": "Done for today",
+  "doneForTodayCount": "Done for today ({count}/{count})",
+  "@doneForTodayCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "checkIn": "Check in",
+  "checkInProgress": "Check in ({logged}/{total})",
+  "@checkInProgress": {
+    "placeholders": {
+      "logged": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "outcomeCompleted": "Completed",
+  "outcomeMissed": "Missed",
+  "progressSoFar": "Progress so far",
+  "progressAllTime": "All-time progress",
+  "progressReveal": "Reveal progress so far",
+  "photoProgress": "Photo progress",
+  "photoProgressCurrent": "Current streak",
+  "photoProgressAllTime": "All time",
+  "firstAndLatestPhoto": "First and latest photo",
+  "firstAndLatestPhotoApart": "First and latest photo, {count, plural, one{{count} day} other{{count} days}} apart",
+  "@firstAndLatestPhotoApart": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "howItStarted": "How it's started",
+  "howItsGoing": "How it's going",
+  "sameDay": "Same day",
+  "daysLater": "{count, plural, one{{count} day} other{{count} days}} later",
+  "@daysLater": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "checkInPhoto": "Check-in photo, {date}",
+  "@checkInPhoto": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "closePhoto": "Close photo",
+  "checkInDone": "Done",
+  "chartTotal": "Total {amount}",
+  "@chartTotal": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "runsStat": "Runs",
+  "bestStat": "Best",
+  "winsStat": "Wins",
+  "missesStat": "Misses",
+  "startedTimes": "Started {count, plural, one{{count} time} other{{count} times}}",
+  "@startedTimes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "longestRun": "Longest run {count, plural, one{{count} day} other{{count} days}}",
+  "@longestRun": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "succeededTimes": "Succeeded {count, plural, one{{count} time} other{{count} times}}",
+  "@succeededTimes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "missedTimes": "Missed {count, plural, one{{count} time} other{{count} times}}",
+  "@missedTimes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ringCheckIns": "{completed} of {goal, plural, one{{goal} check-in} other{{goal} check-ins}}",
+  "@ringCheckIns": {
+    "placeholders": {
+      "completed": {
+        "type": "int"
+      },
+      "goal": {
+        "type": "int"
+      }
+    }
+  },
+  "ringDays": "{count, plural, one{{count} successful day} other{{count} successful days}}",
+  "@ringDays": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ringWeeks": "{count, plural, one{{count} successful week} other{{count} successful weeks}}",
+  "@ringWeeks": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ringDaysOf": "{completed} of {goal, plural, one{{goal} day} other{{goal} days}}",
+  "@ringDaysOf": {
+    "placeholders": {
+      "completed": {
+        "type": "int"
+      },
+      "goal": {
+        "type": "int"
+      }
+    }
+  },
+  "ringWeeksOf": "{completed} of {goal, plural, one{{goal} week} other{{goal} weeks}}",
+  "@ringWeeksOf": {
+    "placeholders": {
+      "completed": {
+        "type": "int"
+      },
+      "goal": {
+        "type": "int"
+      }
+    }
+  },
+  "daily": "Daily",
+  "weekly": "Weekly",
+  "weeklyAnyDays": "Weekly, any days",
+  "timesADay": "{count, plural, =1{Once a day} =2{Twice a day} other{{count} times a day}}",
+  "@timesADay": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "timesAWeek": "{count, plural, =1{Once a week} =2{Twice a week} other{{count} times a week}}",
+  "@timesAWeek": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "deleteTitle": "Delete this streak?",
+  "deleteMessage": "“{name}” will be removed from Streaks. This can't be undone, but its finished runs stay in History.",
+  "@deleteMessage": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "stopTitle": "Stop this streak?",
+  "stopOpenMessage": "The run ends today. Open-ended streaks can't fail, so this won't count against you. You can start it again from Streaks.",
+  "stopFiniteMessage": "Your goal is {date}. Stopping before then counts as missed. You can start it again from Streaks.",
+  "@stopFiniteMessage": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "newStreak": "New streak",
+  "editStreak": "Edit streak",
+  "startStreak": "Start streak",
+  "saveChanges": "Save changes",
+  "create": "Create",
+  "next": "Next",
+  "stepOf": "Step {step} of {total} · {title}",
+  "@stepOf": {
+    "placeholders": {
+      "step": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      },
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "nameHint": "Read 20 pages",
+  "valueNameLabel": "What do you count? (optional)",
+  "valueNameHint": "push-ups, pages, minutes",
+  "valueNameHelp": "A name, not a goal. At each check-in you enter how many, like 25 push-ups, and see them on a chart.",
+  "repeats": "Repeats",
+  "anyDays": "Any days",
+  "specificDays": "Specific days",
+  "onTheseDays": "On these days",
+  "timesPerDay": "Times per day",
+  "timesPerWeek": "Times per week",
+  "timesOn": "Times on {weekday}",
+  "@timesOn": {
+    "placeholders": {
+      "weekday": {
+        "type": "String"
+      }
+    }
+  },
+  "decreaseCount": "Decrease {label}",
+  "@decreaseCount": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "increaseCount": "Increase {label}",
+  "@increaseCount": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "noBackingDown": "No backing down!",
+  "startDate": "Start date",
+  "endDate": "End date",
+  "endDateOptional": "End date (optional)",
+  "pickADay": "Pick a day",
+  "chooseStartDate": "Choose start date",
+  "chooseEndDate": "Choose end date",
+  "clearEndDate": "Clear end date",
+  "endDateHelp": "Leave it empty for an open streak. Otherwise each start is a sprint.",
+  "sprintEndHelp": "A sprint asks for an end each time you start.",
+  "reminderLabel": "Reminder (optional)",
+  "noReminder": "No reminder",
+  "reminderHelp": "A daily nudge so a check-in doesn't slip by. Needs notification access.",
+  "clearReminder": "Clear reminder",
+  "chooseReminder": "Choose notification time",
+  "tracks": "Tracks",
+  "scheduleLocked": "The schedule can't change while a run is active.",
+  "errorEndBeforeStart": "The end date can't be before the start date.",
+  "errorNoEndDate": "Choose an end date.",
+  "errorNoStartDate": "Choose a start date.",
+  "errorEmptyName": "Enter a name.",
+  "errorAtLeast": "Enter at least {count}.",
+  "@errorAtLeast": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "errorNoWeekdays": "Select at least one day.",
+  "errorShapeChanged": "Keep the same schedule.",
+  "errorBelowBaseline": "Enter at least the starting number.",
+  "errorFewerWeekdays": "Select at least the starting number of days.",
+  "errorValueNameIsNumber": "Name what you count, like push-ups. You enter the amount at each check-in.",
+  "errorNotANumber": "Enter a number.",
+  "runStartsOn": "This run starts on {date}.",
+  "@runStartsOn": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "photoOptional": "Photo (optional)",
+  "selectedPhoto": "Selected check-in photo",
+  "camera": "Camera",
+  "gallery": "Gallery",
+  "cameraDenied": "Allow camera access to add a photo.",
+  "photoFailed": "The photo could not be added.",
+  "checkInSaveFailed": "The check-in could not be saved.",
+  "welcomeTitle": "Welcome to Streakme",
+  "welcomeQuestions": "Two quick questions, so reminders arrive at the right time.",
+  "bedtime": "Usual bedtime",
+  "bedtimeHelp": "When you usually go to bed, from the earliest to the latest. If a streak still needs today's check-in, a reminder comes 10 minutes before each time.",
+  "earliest": "Earliest",
+  "latest": "Latest",
+  "earliestBedtime": "Earliest bedtime",
+  "latestBedtime": "Latest bedtime",
+  "bedtimeOrderError": "The latest time must come after the earliest, on the same day.",
+  "weekStartsOn": "Week starts on",
+  "weekStartsOnHelp": "Used to count weekly streaks.",
+  "language": "Language",
+  "languageHelp": "For the app, its widgets and reminders.",
+  "languageSystem": "System",
+  "notifications": "Notifications",
+  "notificationsHelp": "Reminders and quick check-in questions. Turning them on also asks to allow alarms.",
+  "notificationsReadFailed": "Notifications could not be read.",
+  "notificationsOpenFailed": "Notification settings could not be opened.",
+  "showWelcome": "Show welcome screen",
+  "hi": "Hi!",
+  "welcomeOffline": "Streakme is a free app that works completely offline, with no account needed.",
+  "welcomeTrack": "Keep track of whatever is on your mind, from habits to small daily promises, and watch your progress grow day by day.",
+  "letsStart": "Let's start",
+  "reminderChannel": "Reminders",
+  "reminderChannelHelp": "Check-in questions and bedtime reminders",
+  "sleepReminderTitle": "Still open",
+  "reminderQuestion": "Your {name} streak awaits a check-in. Proceed now?",
+  "@reminderQuestion": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "reminderYes": "Yes",
+  "reminderNotYet": "Not yet",
+  "unnamedStreak": "Streak"
+}

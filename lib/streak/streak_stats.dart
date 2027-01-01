@@ -107,6 +107,3 @@ int inclusiveDayCount(DateTime start, DateTime end) {
   final endDay = DateTime.utc(end.year, end.month, end.day);
   return endDay.difference(startDay).inDays + 1;
 }
-
-/// `1 day` when [days] is 1, otherwise `<days> days`.
-String dayLengthPhrase(int days) => days == 1 ? '1 day' : '$days days';

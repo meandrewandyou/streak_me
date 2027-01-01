@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:streak_me/l10n/l10n.dart';
 import 'package:streak_me/streak/check_in.dart';
 import 'package:streak_me/streak/definition.dart';
 import 'package:streak_me/streak/resolve_day.dart';
@@ -54,7 +55,7 @@ class _StopDialogueState extends State<StopDialogue> {
       if (mounted) {
         setState(() {
           _saving = false;
-          _saveError = 'The streak could not be saved.';
+          _saveError = context.l10n.streakSaveFailed;
         });
       }
       FlutterError.reportError(
@@ -77,17 +78,15 @@ class _StopDialogueState extends State<StopDialogue> {
     final kind = runKind(widget.run, widget.definition);
     final goal = widget.run.plannedEndDate ?? widget.definition.endDate;
     final explanation = switch (kind) {
-      RunKind.open =>
-        "The run ends today. Open-ended streaks can't fail, so this won't "
-            'count against you. You can start it again from Streaks.',
-      RunKind.finite =>
-        'Your goal is ${formatDate(goal!)}. Stopping before then counts as '
-            'missed. You can start it again from Streaks.',
+      RunKind.open => context.l10n.stopOpenMessage,
+      RunKind.finite => context.l10n.stopFiniteMessage(
+        formatDate(context.l10n, goal!),
+      ),
     };
     return GlassAlert(
       icon: Icons.stop_circle_outlined,
       tone: kind == RunKind.open ? GlassTint.neutral : GlassTint.failure,
-      title: const Text('Stop this streak?'),
+      title: Text(context.l10n.stopTitle),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -100,7 +99,7 @@ class _StopDialogueState extends State<StopDialogue> {
         TextButton(
           onPressed: _saving ? null : () => Navigator.of(context).pop(false),
           style: TextButton.styleFrom(foregroundColor: palette.muted),
-          child: const Text('Cancel'),
+          child: Text(context.l10n.cancel),
         ),
         FilledButton(
           key: const Key('confirmStop'),
@@ -111,7 +110,7 @@ class _StopDialogueState extends State<StopDialogue> {
                   foregroundColor: Colors.white,
                 )
               : null,
-          child: const Text('Stop'),
+          child: Text(context.l10n.stop),
         ),
       ],
     );

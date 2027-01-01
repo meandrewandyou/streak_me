@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'check_in.dart';
+import 'run.dart';
 
 /// `check-in-photos/<definition id>/<check-in id>.<extension>`.
 ///
@@ -88,13 +89,13 @@ const compactCameraPhotoMaxBytes = 500 * 1024;
 
 final _photoExtension = RegExp(r'^[a-z0-9]+$');
 
+typedef PhotoPair = ({CheckIn earliest, CheckIn latest});
+
 /// The earliest and latest photo check-ins in [checkIns].
 ///
 /// Order is calendar day, then [CheckIn.indexWithinDay]. Returns null when
 /// fewer than two check-ins have a photo. [checkIns] is left unchanged.
-({CheckIn earliest, CheckIn latest})? firstAndLastCheckInPhotos(
-  List<CheckIn> checkIns,
-) {
+PhotoPair? firstAndLastCheckInPhotos(List<CheckIn> checkIns) {
   final photos = [
     for (final checkIn in checkIns)
       if (checkIn.photo != null) checkIn,
@@ -106,6 +107,33 @@ final _photoExtension = RegExp(r'^[a-z0-9]+$');
     return left.indexWithinDay.compareTo(right.indexWithinDay);
   });
   return (earliest: photos.first, latest: photos.last);
+}
+
+/// The first and latest photos of one streak: in its active run, and across
+/// every run it has had.
+///
+/// [current] is null without an active run, and either is null with fewer
+/// than two photos.
+({PhotoPair? current, PhotoPair? allTime}) streakPhotoProgress({
+  required String definitionId,
+  required List<Run> runs,
+  required List<CheckIn> checkIns,
+}) {
+  final all = <String>{};
+  final active = <String>{};
+  for (final run in runs) {
+    if (run.definitionId != definitionId) continue;
+    all.add(run.id);
+    if (run.status == RunStatus.active) active.add(run.id);
+  }
+  List<CheckIn> of(Set<String> ids) => [
+    for (final checkIn in checkIns)
+      if (ids.contains(checkIn.runId)) checkIn,
+  ];
+  return (
+    current: firstAndLastCheckInPhotos(of(active)),
+    allTime: firstAndLastCheckInPhotos(of(all)),
+  );
 }
 
 /// Photo check-ins on [day], lowest [CheckIn.indexWithinDay] first.

@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:streak_me/l10n/l10n.dart';
 import 'package:streak_me/streak/definition.dart';
 import 'package:streak_me/streak/run.dart';
 import 'package:streak_me/theme.dart';
 import 'package:streak_me/ui/calendar_text.dart';
-import 'package:streak_me/ui/streak_copy.dart';
 import 'package:streak_me/widgets/count_editor.dart';
 import 'package:streak_me/widgets/error_text.dart';
 import 'package:streak_me/widgets/field_label.dart';
@@ -41,7 +41,7 @@ class _StreakFormState extends State<StreakForm> {
   final _count = TextEditingController(text: '1');
   final _endDate = TextEditingController();
   final _notificationTime = TextEditingController();
-  late final TextEditingController _startDate;
+  final _startDate = TextEditingController();
   final _nameFocus = FocusNode();
   final _dayCounts = <Weekday, TextEditingController>{};
   final _retiredCounts = <TextEditingController>[];
@@ -68,8 +68,13 @@ class _StreakFormState extends State<StreakForm> {
   void initState() {
     super.initState();
     _pickedStartDate = widget.today;
-    _startDate = TextEditingController(text: formatDate(widget.today));
     _name.addListener(_onNameEdited);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _startDate.text = formatDate(context.l10n, _pickedStartDate);
   }
 
   @override
@@ -152,7 +157,7 @@ class _StreakFormState extends State<StreakForm> {
     if (!mounted || picked == null) return;
     setState(() {
       _pickedEndDate = picked;
-      _endDate.text = formatDate(picked);
+      _endDate.text = formatDate(context.l10n, picked);
       _endDateError = null;
     });
   }
@@ -212,7 +217,7 @@ class _StreakFormState extends State<StreakForm> {
     if (!mounted || picked == null) return;
     setState(() {
       _pickedStartDate = picked;
-      _startDate.text = formatDate(picked);
+      _startDate.text = formatDate(context.l10n, picked);
       _endDateError = null;
     });
   }
@@ -227,7 +232,7 @@ class _StreakFormState extends State<StreakForm> {
     final endDate = _pickedEndDate;
     final endDateError =
         endDate != null && isBeforeCalendarDay(endDate, _pickedStartDate)
-        ? "The end date can't be before the start date."
+        ? context.l10n.errorEndBeforeStart
         : null;
     final result = Definition.create(
       name: _name.text,
@@ -294,7 +299,7 @@ class _StreakFormState extends State<StreakForm> {
       if (mounted) {
         setState(() {
           _saving = false;
-          _saveError = 'The streak could not be saved.';
+          _saveError = context.l10n.streakSaveFailed;
         });
       }
       FlutterError.reportError(
@@ -323,7 +328,7 @@ class _StreakFormState extends State<StreakForm> {
       if (mounted) {
         setState(() {
           _saving = false;
-          _saveError = 'The streak could not be saved.';
+          _saveError = context.l10n.streakSaveFailed;
         });
       }
       FlutterError.reportError(
@@ -422,19 +427,18 @@ class _StreakFormState extends State<StreakForm> {
 
   String _message(DefinitionValidationCode code) {
     return switch (code) {
-      DefinitionValidationCode.emptyName => 'Enter a name.',
+      DefinitionValidationCode.emptyName => context.l10n.errorEmptyName,
       DefinitionValidationCode.countBelowOne ||
-      DefinitionValidationCode.weekdayCountBelowOne => 'Enter at least 1.',
-      DefinitionValidationCode.noWeekdays => 'Select at least one day.',
+      DefinitionValidationCode.weekdayCountBelowOne =>
+        context.l10n.errorAtLeast(1),
+      DefinitionValidationCode.noWeekdays => context.l10n.errorNoWeekdays,
       DefinitionValidationCode.scheduleShapeChanged =>
-        'Keep the same schedule.',
-      DefinitionValidationCode.belowBaseline =>
-        'Enter at least the starting number.',
+        context.l10n.errorShapeChanged,
+      DefinitionValidationCode.belowBaseline => context.l10n.errorBelowBaseline,
       DefinitionValidationCode.fewerWeekdaysThanBaseline =>
-        'Select at least the starting number of days.',
+        context.l10n.errorFewerWeekdays,
       DefinitionValidationCode.valueNameIsNumber =>
-        'Name what you count, like push-ups. '
-            'You enter the amount at each check-in.',
+        context.l10n.errorValueNameIsNumber,
     };
   }
 
@@ -444,17 +448,18 @@ class _StreakFormState extends State<StreakForm> {
     final palette = StreakPalette.of(context);
     final showCount =
         _repeat == _Repeat.daily || _placement == _Placement.anyDays;
-    const steps = ['Name', 'Schedule', 'Dates'];
+    final l10n = context.l10n;
+    final steps = [l10n.name, l10n.schedule, l10n.dates];
     return GlassAlert(
       title: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Step ${_step + 1} of 3 · ${steps[_step]}'.toUpperCase(),
+            l10n.stepOf(_step + 1, steps.length, steps[_step]).toUpperCase(),
             style: text.labelSmall?.copyWith(color: palette.accentInk),
           ),
           const SizedBox(height: 6),
-          const Text('New streak'),
+          Text(context.l10n.newStreak),
           const SizedBox(height: 14),
           _StepBar(step: _step, count: steps.length),
         ],
@@ -471,8 +476,8 @@ class _StreakFormState extends State<StreakForm> {
               focusNode: _nameFocus,
               textCapitalization: TextCapitalization.sentences,
               decoration: InputDecoration(
-                labelText: 'Name',
-                hintText: 'Read 20 pages',
+                labelText: l10n.name,
+                hintText: l10n.nameHint,
                 prefixIcon: const Icon(Icons.edit_note_rounded),
                 errorText: _nameError,
               ),
@@ -487,24 +492,22 @@ class _StreakFormState extends State<StreakForm> {
                 }
               },
               decoration: InputDecoration(
-                labelText: 'What do you count? (optional)',
-                hintText: 'push-ups, pages, minutes',
+                labelText: l10n.valueNameLabel,
+                hintText: l10n.valueNameHint,
                 prefixIcon: const Icon(Icons.show_chart_rounded),
-                helperText:
-                    'A name, not a goal. At each check-in you enter how many, '
-                    'like 25 push-ups, and see them on a chart.',
+                helperText: l10n.valueNameHelp,
                 helperMaxLines: 3,
                 errorText: _valueNameError,
                 errorMaxLines: 3,
               ),
             ),
           ] else if (_step == 1) ...[
-            const FieldLabel('Repeats'),
+            FieldLabel(l10n.repeats),
             SegmentedButton<_Repeat>(
               showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: _Repeat.daily, label: Text('Daily')),
-                ButtonSegment(value: _Repeat.weekly, label: Text('Weekly')),
+              segments: [
+                ButtonSegment(value: _Repeat.daily, label: Text(l10n.daily)),
+                ButtonSegment(value: _Repeat.weekly, label: Text(l10n.weekly)),
               ],
               selected: {_repeat},
               onSelectionChanged: (selection) {
@@ -515,14 +518,14 @@ class _StreakFormState extends State<StreakForm> {
               const SizedBox(height: 10),
               SegmentedButton<_Placement>(
                 showSelectedIcon: false,
-                segments: const [
+                segments: [
                   ButtonSegment(
                     value: _Placement.anyDays,
-                    label: Text('Any days'),
+                    label: Text(l10n.anyDays),
                   ),
                   ButtonSegment(
                     value: _Placement.specificDays,
-                    label: Text('Specific days'),
+                    label: Text(l10n.specificDays),
                   ),
                 ],
                 selected: {_placement},
@@ -537,8 +540,8 @@ class _StreakFormState extends State<StreakForm> {
                 controller: _count,
                 fieldKey: const Key('streakCount'),
                 label: _repeat == _Repeat.daily
-                    ? 'Times per day'
-                    : 'Times per week',
+                    ? l10n.timesPerDay
+                    : l10n.timesPerWeek,
                 errorText: _countError,
                 floor: 1,
                 onEdited: () => setState(() => _countError = null),
@@ -547,7 +550,7 @@ class _StreakFormState extends State<StreakForm> {
             if (_repeat == _Repeat.weekly &&
                 _placement == _Placement.specificDays) ...[
               const SizedBox(height: 16),
-              const FieldLabel('On these days'),
+              FieldLabel(l10n.onTheseDays),
               WeekdayPicker(
                 selected: _dayCounts.keys.toSet(),
                 onToggle: _toggleDay,
@@ -557,7 +560,7 @@ class _StreakFormState extends State<StreakForm> {
                   const SizedBox(height: 10),
                   countEditor(
                     controller: controller,
-                    label: 'Times on ${weekdayName(weekday)}',
+                    label: l10n.timesOn(weekdayName(l10n, weekday)),
                     errorText: _dayErrors[weekday],
                     floor: 1,
                     onEdited: () => setState(() => _dayErrors.remove(weekday)),
@@ -574,10 +577,10 @@ class _StreakFormState extends State<StreakForm> {
               enableInteractiveSelection: false,
               onTap: _pickStartDate,
               decoration: InputDecoration(
-                labelText: 'Start date',
+                labelText: l10n.startDate,
                 prefixIcon: const Icon(Icons.play_circle_outline_rounded),
                 suffixIcon: IconButton(
-                  tooltip: 'Choose start date',
+                  tooltip: l10n.chooseStartDate,
                   onPressed: _pickStartDate,
                   icon: const Icon(Icons.calendar_month_rounded),
                 ),
@@ -592,17 +595,15 @@ class _StreakFormState extends State<StreakForm> {
               enableInteractiveSelection: false,
               onTap: _pickEndDate,
               decoration: InputDecoration(
-                labelText: 'End date (optional)',
-                hintText: openStreak,
-                helperText:
-                    'Leave it empty for an open streak. Otherwise each '
-                    'start is a sprint.',
+                labelText: l10n.endDateOptional,
+                hintText: l10n.openStreak,
+                helperText: l10n.endDateHelp,
                 prefixIcon: const Icon(Icons.flag_outlined),
                 errorText: _endDateError,
                 suffixIcon: IconButton(
                   tooltip: _pickedEndDate == null
-                      ? 'Choose end date'
-                      : 'Clear end date',
+                      ? l10n.chooseEndDate
+                      : l10n.clearEndDate,
                   onPressed: _pickedEndDate == null
                       ? _pickEndDate
                       : _clearEndDate,
@@ -641,7 +642,7 @@ class _StreakFormState extends State<StreakForm> {
         FilledButton(
           key: const Key('saveStreak'),
           onPressed: _saving ? null : _forward,
-          child: Text(_step == 2 ? 'Create' : 'Next'),
+          child: Text(_step == 2 ? l10n.create : l10n.next),
         ),
       ],
     );

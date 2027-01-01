@@ -56,18 +56,83 @@ void main() {
     expect(on([walk], [run], [_log(run.id, wednesday)], wednesday), oneDone);
   });
 
-  test('an any-day week is due all week and done with the quota', () {
-    final lift = _definition('Lift', const WeeklyAnyDaysSchedule(2), monday);
-    final run = _run(lift.id, monday);
+  group('an any-day week', () {
+    final friday = DateTime.utc(2026, 3, 6);
+    final saturday = DateTime.utc(2026, 3, 7);
+    final sunday = DateTime.utc(2026, 3, 8);
+    late Definition lift;
+    late Run run;
 
-    expect(on([lift], [run], [_log(run.id, monday)], wednesday), oneWaiting);
-    expect(
-      on([lift], [run], [
-        _log(run.id, monday),
-        _log(run.id, monday),
-      ], wednesday),
-      oneDone,
-    );
+    setUp(() {
+      lift = _definition('Lift', const WeeklyAnyDaysSchedule(2), monday);
+      run = _run(lift.id, monday);
+    });
+
+    test('is due only once every day left is needed', () {
+      expect(on([lift], [run], const [], monday), none);
+      expect(on([lift], [run], const [], friday), none);
+      expect(on([lift], [run], const [], saturday), oneWaiting);
+    });
+
+    test('moves later with each check-in', () {
+      final logs = [_log(run.id, monday)];
+      expect(on([lift], [run], logs, saturday), none);
+      expect(on([lift], [run], logs, sunday), oneWaiting);
+    });
+
+    test('is done for a needed day after one check-in', () {
+      final logs = [_log(run.id, saturday)];
+      expect(on([lift], [run], logs, saturday), oneDone);
+      expect(on([lift], [run], logs, sunday), oneWaiting);
+    });
+
+    test('takes several check-ins on one day', () {
+      final logs = [_log(run.id, saturday), _log(run.id, saturday)];
+      expect(on([lift], [run], logs, saturday), oneDone);
+      expect(on([lift], [run], logs, sunday), none);
+    });
+
+    test('needs all that is owed on the last day', () {
+      expect(on([lift], [run], const [], sunday), oneWaiting);
+      expect(on([lift], [run], [_log(run.id, sunday)], sunday), oneWaiting);
+    });
+
+    test('with more check-ins than days waits every day', () {
+      final often = _definition(
+        'Often',
+        const WeeklyAnyDaysSchedule(8),
+        monday,
+      );
+      final started = _run(often.id, monday);
+      final once = [_log(started.id, monday)];
+      expect(on([often], [started], once, monday), oneWaiting);
+      expect(on([often], [started], [...once, ...once], monday), oneDone);
+    });
+
+    test('ends early when the goal is inside the week', () {
+      final sprint = _definition(
+        'Sprint',
+        const WeeklyAnyDaysSchedule(2),
+        monday,
+        end: wednesday,
+      );
+      final started = _run(sprint.id, monday);
+      expect(on([sprint], [started], const [], monday), none);
+      expect(on([sprint], [started], const [], tuesday), oneWaiting);
+    });
+
+    test('follows the chosen first day of the week', () {
+      expect(
+        todayWidgetDay(
+          definitions: [lift],
+          runs: [run],
+          checkIns: const [],
+          day: friday,
+          weekStartsOn: Weekday.sunday,
+        ),
+        oneWaiting,
+      );
+    });
   });
 
   test('a missed day breaks a daily streak on the next day', () {

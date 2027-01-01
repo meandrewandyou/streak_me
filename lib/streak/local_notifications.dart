@@ -4,6 +4,8 @@ import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
+import 'package:streak_me/l10n/app_localizations.dart';
+
 import 'definition.dart';
 import 'device_permission.dart';
 import 'notification_answer.dart';
@@ -11,8 +13,6 @@ import 'notification_plan.dart';
 import 'run.dart';
 
 const _channelId = 'streak_reminders';
-const _channelName = 'Reminders';
-const _sleepTitle = 'Still open';
 
 /// White silhouette in `android/app/src/main/res/drawable`. Android shows
 /// only the alpha of a status-bar icon, so the launcher icon would be a blob.
@@ -62,10 +62,16 @@ final class LocalStreakNotifications {
     required NotificationPlan plan,
     required List<Definition> definitions,
     required List<Run> runs,
+    required AppLocalizations l10n,
   }) async {
     if (!_ready) return;
     try {
-      await _replace(plan: plan, definitions: definitions, runs: runs);
+      await _replace(
+        plan: plan,
+        definitions: definitions,
+        runs: runs,
+        l10n: l10n,
+      );
     } catch (error, stackTrace) {
       FlutterError.reportError(
         FlutterErrorDetails(
@@ -82,6 +88,7 @@ final class LocalStreakNotifications {
     required NotificationPlan plan,
     required List<Definition> definitions,
     required List<Run> runs,
+    required AppLocalizations l10n,
   }) async {
     final hasWork = plan.questions.isNotEmpty || plan.sleepReminders.isNotEmpty;
     if (!hasWork) {
@@ -103,11 +110,11 @@ final class LocalStreakNotifications {
     for (final question in plan.questions) {
       final run = runsById[question.runId];
       final definition = run == null ? null : definitionsById[run.definitionId];
-      final name = definition?.name ?? 'Streak';
+      final name = definition?.name ?? l10n.unnamedStreak;
       await _plugin.zonedSchedule(
         id: id,
         title: name,
-        body: questionMessageHtml(name),
+        body: questionMessageHtml(l10n, name),
         scheduledDate: _local(
           question.day.year,
           question.day.month,
@@ -115,7 +122,10 @@ final class LocalStreakNotifications {
           question.hour,
           question.minute,
         ),
-        notificationDetails: _questionDetails(questionMessageHtml(name)),
+        notificationDetails: _questionDetails(
+          l10n,
+          questionMessageHtml(l10n, name),
+        ),
         androidScheduleMode: mode,
         payload: questionPayload(question.runId, question.day),
       );
@@ -128,7 +138,7 @@ final class LocalStreakNotifications {
     for (final reminder in plan.sleepReminders) {
       await _plugin.zonedSchedule(
         id: id,
-        title: _sleepTitle,
+        title: l10n.sleepReminderTitle,
         body: body,
         scheduledDate: _local(
           reminder.at.year,
@@ -137,7 +147,7 @@ final class LocalStreakNotifications {
           reminder.at.hour,
           reminder.at.minute,
         ),
-        notificationDetails: _sleepDetails(),
+        notificationDetails: _sleepDetails(l10n),
         androidScheduleMode: mode,
         payload: payload,
       );
@@ -204,12 +214,15 @@ final class LocalStreakNotifications {
 @pragma('vm:entry-point')
 void streakNotificationBackground(NotificationResponse response) {}
 
-NotificationDetails _questionDetails(String htmlMessage) {
+NotificationDetails _questionDetails(
+  AppLocalizations l10n,
+  String htmlMessage,
+) {
   return NotificationDetails(
     android: AndroidNotificationDetails(
       _channelId,
-      _channelName,
-      channelDescription: 'Check-in questions and bedtime reminders',
+      l10n.reminderChannel,
+      channelDescription: l10n.reminderChannelHelp,
       icon: _smallIcon,
       color: _accent,
       importance: Importance.max,
@@ -219,20 +232,24 @@ NotificationDetails _questionDetails(String htmlMessage) {
         htmlFormatBigText: true,
         htmlFormatContent: true,
       ),
-      actions: const [
-        AndroidNotificationAction('yes', 'Yes', showsUserInterface: true),
-        AndroidNotificationAction('not_yet', 'Not yet'),
+      actions: [
+        AndroidNotificationAction(
+          'yes',
+          l10n.reminderYes,
+          showsUserInterface: true,
+        ),
+        AndroidNotificationAction('not_yet', l10n.reminderNotYet),
       ],
     ),
   );
 }
 
-NotificationDetails _sleepDetails() {
-  return const NotificationDetails(
+NotificationDetails _sleepDetails(AppLocalizations l10n) {
+  return NotificationDetails(
     android: AndroidNotificationDetails(
       _channelId,
-      _channelName,
-      channelDescription: 'Check-in questions and bedtime reminders',
+      l10n.reminderChannel,
+      channelDescription: l10n.reminderChannelHelp,
       icon: _smallIcon,
       color: _accent,
       importance: Importance.max,

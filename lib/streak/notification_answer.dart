@@ -1,3 +1,5 @@
+import 'package:streak_me/l10n/app_localizations.dart';
+
 import 'definition.dart';
 import 'run.dart';
 
@@ -30,13 +32,10 @@ final class AnswerOpenActive extends NotificationAnswer {
   const AnswerOpenActive();
 }
 
-/// The question sentence. [name] is the streak's definition name.
-String questionMessage(String name) =>
-    'Your $name streak awaits a check-in. Proceed now?';
-
-/// The same sentence, with [name] in bold, for Android's HTML notification text.
-String questionMessageHtml(String name) =>
-    'Your <b>${_html(name)}</b> streak awaits a check-in. Proceed now?';
+/// The question sentence with [name], the streak's definition name, in bold
+/// for Android's HTML notification text.
+String questionMessageHtml(AppLocalizations l10n, String name) =>
+    l10n.reminderQuestion('<b>${_html(name)}</b>');
 
 /// Applies a notification tap.
 ///

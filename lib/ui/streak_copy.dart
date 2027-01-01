@@ -1,11 +1,13 @@
+import 'package:streak_me/l10n/l10n.dart';
 import 'package:streak_me/streak/definition.dart';
+import 'package:streak_me/streak/run_progress.dart';
 import 'package:streak_me/ui/calendar_text.dart';
 
-String shapeWords(Schedule schedule) {
+String shapeWords(AppLocalizations l10n, Schedule schedule) {
   return switch (schedule) {
-    DailySchedule() => 'Daily',
-    WeeklyAnyDaysSchedule() => 'Weekly, any days',
-    WeeklySpecificDaysSchedule() => 'Weekly',
+    DailySchedule() => l10n.daily,
+    WeeklyAnyDaysSchedule() => l10n.weeklyAnyDays,
+    WeeklySpecificDaysSchedule() => l10n.weekly,
   };
 }
 
@@ -13,14 +15,13 @@ String shapeWords(Schedule schedule) {
 ///
 /// A specific-days streak that asks for the same count every day reads as a
 /// daily schedule. Any other specific-days streak lists its days.
-String cardSchedule(Schedule schedule) {
+String cardSchedule(AppLocalizations l10n, Schedule schedule) {
   return switch (schedule) {
-    DailySchedule(:final dailyCount) => '${_frequency(dailyCount)} a day',
-    WeeklyAnyDaysSchedule(:final weeklyCount) =>
-      '${_frequency(weeklyCount)} a week',
+    DailySchedule(:final dailyCount) => l10n.timesADay(dailyCount),
+    WeeklyAnyDaysSchedule(:final weeklyCount) => l10n.timesAWeek(weeklyCount),
     WeeklySpecificDaysSchedule(:final days) when _sameEveryDay(days) =>
-      '${_frequency(days.first.requiredCount)} a day',
-    WeeklySpecificDaysSchedule() => describeSchedule(schedule),
+      l10n.timesADay(days.first.requiredCount),
+    WeeklySpecificDaysSchedule() => describeSchedule(l10n, schedule),
   };
 }
 
@@ -34,36 +35,42 @@ bool _sameEveryDay(List<WeekdayCount> days) {
   return seen.length == Weekday.values.length;
 }
 
-String describeSchedule(Schedule schedule) {
+String describeSchedule(AppLocalizations l10n, Schedule schedule) {
   return switch (schedule) {
-    DailySchedule(:final dailyCount) => '${_frequency(dailyCount)} a day',
-    WeeklyAnyDaysSchedule(:final weeklyCount) =>
-      '${_frequency(weeklyCount)} a week',
+    DailySchedule(:final dailyCount) => l10n.timesADay(dailyCount),
+    WeeklyAnyDaysSchedule(:final weeklyCount) => l10n.timesAWeek(weeklyCount),
     WeeklySpecificDaysSchedule(:final days) =>
       days
           .map(
             (day) => day.requiredCount == 1
-                ? weekdayShort(day.weekday)
-                : '${weekdayShort(day.weekday)} ×${day.requiredCount}',
+                ? weekdayShort(l10n, day.weekday)
+                : '${weekdayShort(l10n, day.weekday)} ×${day.requiredCount}',
           )
           .join(', '),
   };
 }
 
-String _frequency(int count) => switch (count) {
-  1 => 'Once',
-  2 => 'Twice',
-  _ => '$count times',
-};
-
 String capitalized(String text) =>
     text.isEmpty ? text : text[0].toUpperCase() + text.substring(1);
 
-/// A streak that asks for a start and an end each time it starts.
-const sprint = 'Sprint';
-
-/// A streak that keeps going until it is stopped.
-const openStreak = 'Open streak';
+/// The progress ring as read aloud, such as "3 of 10 days".
+String progressSemantics(AppLocalizations l10n, RunProgress progress) {
+  final completed = progress.completed;
+  final goal = progress.goal;
+  if (progress.checkInCount && goal != null) {
+    return l10n.ringCheckIns(completed, goal);
+  }
+  return switch (progress.unit) {
+    ProgressUnit.day =>
+      goal == null
+          ? l10n.ringDays(completed)
+          : l10n.ringDaysOf(completed, goal),
+    ProgressUnit.week =>
+      goal == null
+          ? l10n.ringWeeks(completed)
+          : l10n.ringWeeksOf(completed, goal),
+  };
+}
 
 bool awaitsSingleLogToday(Definition definition, DateTime today) {
   switch (definition.schedule) {

@@ -18,21 +18,22 @@ const todayWidgetHorizon = 366;
 
 const _channel = MethodChannel('streak_me/today_widget');
 
-/// Hands the home-screen widget its [TodayWidgetPlan] and the theme it is
-/// drawn in.
+/// Hands the home-screen widget its [TodayWidgetPlan] and the theme and
+/// language it is drawn in. No language follows the device.
 typedef UpdateTodayWidget = Future<void> Function(
   TodayWidgetPlan plan,
   ThemePreference theme,
+  AppLanguage? language,
 );
 
 /// What the widget shows on one calendar day.
 final class TodayWidgetDay {
   const TodayWidgetDay({required this.due, required this.waiting});
 
-  /// Running streaks that ask for a check-in that day or that week.
+  /// Running streaks that need a check-in that day.
   final int due;
 
-  /// The [due] streaks whose day or week quota is not filled yet.
+  /// The [due] streaks that still need one.
   final int waiting;
 
   @override
@@ -72,9 +73,11 @@ final class TodayWidgetPlan {
 ///
 /// Runs are scored through the day before [day] first, so a streak that a
 /// missed day would break is no longer counted. A streak is due while [day]
-/// is inside its run and its schedule asks for a check-in that day or that
-/// week. It is waiting while that quota is not filled, by the same rule as
-/// the Active tab's check-in button.
+/// is inside its run and its schedule needs a check-in that day. It is
+/// waiting until that day's check-ins are logged.
+///
+/// An any-day week is paced at one check-in a day, so it is due only once
+/// the check-ins it still owes fill every day left in the week.
 TodayWidgetDay todayWidgetDay({
   required List<Definition> definitions,
   required List<Run> runs,
@@ -96,7 +99,17 @@ TodayWidgetDay todayWidgetDay({
       weekStartsOn: weekStartsOn,
     );
     if (run.status != RunStatus.active) continue;
-    if (!_asksOn(definition, run, today)) continue;
+    if (!_insideRun(definition, run, today)) continue;
+    if (definition.schedule case WeeklyAnyDaysSchedule(:final weeklyCount)) {
+      final week = _anyDayWeek(definition, run, checkIns, today, weekStartsOn);
+      final owedAtDawn = weeklyCount - week.loggedBefore;
+      if (owedAtDawn <= 0 || owedAtDawn < week.daysLeft) continue;
+      due += 1;
+      final owedNow = owedAtDawn - week.loggedToday;
+      if (owedNow > week.daysLeft - 1) waiting += 1;
+      continue;
+    }
+    if (!_asksOn(definition.schedule, today)) continue;
     due += 1;
     final progress = runProgress(
       run: run,
@@ -142,11 +155,16 @@ Future<void> publishTodayWidget({
   required Directory directory,
   required TodayWidgetPlan plan,
   required ThemePreference theme,
+  required AppLanguage? language,
 }) async {
   final path = '${directory.path}${Platform.pathSeparator}$todayWidgetFileName';
   final partial = File('$path.tmp');
   await partial.writeAsString(
-    jsonEncode({'theme': theme.name, ...plan.toJson()}),
+    jsonEncode({
+      'theme': theme.name,
+      if (language != null) 'language': language.name,
+      ...plan.toJson(),
+    }),
     flush: true,
   );
   await partial.rename(path);
@@ -181,22 +199,53 @@ bool _anyRunning(
   return false;
 }
 
-/// [day] is inside the run and its schedule asks for a check-in that day or,
-/// for an any-day week, that week.
-bool _asksOn(Definition definition, Run run, DateTime day) {
+bool _insideRun(Definition definition, Run run, DateTime day) {
   if (day.isBefore(_day(run.startDate))) return false;
+  final goal = _goal(definition, run);
+  return goal == null || !day.isAfter(goal);
+}
+
+/// The run's last day. A goal before the start is treated as open.
+DateTime? _goal(Definition definition, Run run) {
   final goal = run.plannedEndDate ?? definition.endDate;
-  if (goal != null &&
-      !_day(goal).isBefore(_day(run.startDate)) &&
-      day.isAfter(_day(goal))) {
-    return false;
+  if (goal == null || _day(goal).isBefore(_day(run.startDate))) return null;
+  return _day(goal);
+}
+
+bool _asksOn(Schedule schedule, DateTime day) => switch (schedule) {
+  DailySchedule() || WeeklyAnyDaysSchedule() => true,
+  WeeklySpecificDaysSchedule(:final days) => days.any(
+    (requirement) => requirement.weekday.index == day.weekday - 1,
+  ),
+};
+
+/// This week's check-ins before and on [day], and the days left to log in,
+/// counting [day]. A goal inside the week cuts it short.
+({int loggedBefore, int loggedToday, int daysLeft}) _anyDayWeek(
+  Definition definition,
+  Run run,
+  List<CheckIn> checkIns,
+  DateTime day,
+  Weekday weekStartsOn,
+) {
+  final passed = (day.weekday - 1 - weekStartsOn.index + 7) % 7;
+  final start = _addDays(day, -passed);
+  var end = _addDays(start, 6);
+  final goal = _goal(definition, run);
+  if (goal != null && goal.isBefore(end)) end = goal;
+  var before = 0;
+  var today = 0;
+  for (final checkIn in checkIns) {
+    if (checkIn.runId != run.id) continue;
+    final logged = _day(checkIn.calendarDay);
+    if (logged == day) today += 1;
+    if (logged.isBefore(day) && !logged.isBefore(start)) before += 1;
   }
-  return switch (definition.schedule) {
-    DailySchedule() || WeeklyAnyDaysSchedule() => true,
-    WeeklySpecificDaysSchedule(:final days) => days.any(
-      (requirement) => requirement.weekday.index == day.weekday - 1,
-    ),
-  };
+  return (
+    loggedBefore: before,
+    loggedToday: today,
+    daysLeft: end.difference(day).inDays + 1,
+  );
 }
 
 Definition? _definitionOf(List<Definition> definitions, Run run) {

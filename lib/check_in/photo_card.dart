@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:streak_me/l10n/l10n.dart';
 import 'package:streak_me/check_in/check_in_display.dart';
 import 'package:streak_me/streak/check_in.dart';
 import 'package:streak_me/theme.dart';
@@ -31,7 +32,9 @@ class PhotoCard extends StatelessWidget {
       checkIn,
       photoDirectory,
       fit: BoxFit.cover,
-      semanticLabel: 'Check-in photo, ${formatDate(checkIn.calendarDay)}',
+      semanticLabel: context.l10n.checkInPhoto(
+        formatDate(context.l10n, checkIn.calendarDay),
+      ),
     );
     return Container(
       width: width,
@@ -85,7 +88,7 @@ class PhotoCard extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Text(
-              formatDate(checkIn.calendarDay),
+              formatDate(context.l10n, checkIn.calendarDay),
               style: text.bodySmall?.copyWith(color: palette.muted),
             ),
           ),

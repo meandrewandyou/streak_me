@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:streak_me/l10n/l10n.dart';
 import 'package:streak_me/greeting/icon_growth.dart';
 import 'package:streak_me/theme.dart';
 
@@ -84,7 +85,7 @@ class _GreetingPageState extends State<GreetingPage>
                       animation: _words,
                       interval: const Interval(0, 0.45),
                       child: Text(
-                        'Hi!',
+                        context.l10n.hi,
                         style: text.displayMedium?.copyWith(
                           fontWeight: FontWeight.w800,
                           color: palette.ink,
@@ -96,8 +97,7 @@ class _GreetingPageState extends State<GreetingPage>
                       animation: _words,
                       interval: const Interval(0.2, 0.7),
                       child: Text(
-                        'Streakme is a free app that works completely '
-                        'offline, with no account needed.',
+                        context.l10n.welcomeOffline,
                         textAlign: TextAlign.center,
                         style: text.titleMedium?.copyWith(color: palette.ink),
                       ),
@@ -107,9 +107,7 @@ class _GreetingPageState extends State<GreetingPage>
                       animation: _words,
                       interval: const Interval(0.4, 0.9),
                       child: Text(
-                        'Keep track of whatever is on your mind, from habits '
-                        'to small daily promises, and watch your progress '
-                        'grow day by day.',
+                        context.l10n.welcomeTrack,
                         textAlign: TextAlign.center,
                         style: text.bodyLarge?.copyWith(color: palette.muted),
                       ),
@@ -133,7 +131,7 @@ class _GreetingPageState extends State<GreetingPage>
                         onPressed: () => Navigator.of(context).pop(),
                         icon: const Icon(Icons.arrow_forward_rounded),
                         iconAlignment: IconAlignment.end,
-                        label: const Text("Let's start"),
+                        label: Text(context.l10n.letsStart),
                       ),
                     ),
                   ],

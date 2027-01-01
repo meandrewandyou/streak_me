@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:streak_me/l10n/l10n.dart';
 import 'package:streak_me/greeting/greeting_page.dart';
 import 'package:streak_me/streak/definition.dart';
 import 'package:streak_me/streak/local_notifications.dart';
@@ -7,6 +8,7 @@ import 'package:streak_me/streak/run.dart';
 import 'package:streak_me/streak/settings.dart';
 import 'package:streak_me/theme.dart';
 import 'package:streak_me/ui/calendar_text.dart';
+import 'package:streak_me/ui/streak_copy.dart';
 import 'package:streak_me/widgets/error_text.dart';
 import 'package:streak_me/widgets/leave_icon.dart';
 
@@ -42,6 +44,7 @@ class _PreferencesDialogueState extends State<PreferencesDialogue>
   late NotificationTime _start;
   late NotificationTime _end;
   late Weekday _week;
+  AppLanguage? _language;
   bool? _granted;
   var _readFailed = false;
   var _saving = false;
@@ -57,6 +60,7 @@ class _PreferencesDialogueState extends State<PreferencesDialogue>
     _start = existing?.sleepWindowStart ?? const NotificationTime(22, 0);
     _end = existing?.sleepWindowEnd ?? const NotificationTime(23, 0);
     _week = existing?.weekStartsOn ?? Weekday.monday;
+    _language = existing?.language;
     _readGrant();
   }
 
@@ -110,7 +114,9 @@ class _PreferencesDialogueState extends State<PreferencesDialogue>
     final picked = await showTimePicker(
       context: context,
       initialTime: TimeOfDay(hour: current.hour, minute: current.minute),
-      helpText: start ? 'Earliest bedtime' : 'Latest bedtime',
+      helpText: start
+          ? context.l10n.earliestBedtime
+          : context.l10n.latestBedtime,
     );
     if (!mounted || picked == null) return;
     setState(() {
@@ -144,9 +150,7 @@ class _PreferencesDialogueState extends State<PreferencesDialogue>
           ),
         );
         if (!mounted) return;
-        setState(
-          () => _openError = 'Notification settings could not be opened.',
-        );
+        setState(() => _openError = context.l10n.notificationsOpenFailed);
         return;
       }
       if (requestGranted == true) {
@@ -180,9 +184,7 @@ class _PreferencesDialogueState extends State<PreferencesDialogue>
       final opened = await notifications.openNotificationSettings();
       if (!mounted) return;
       if (!opened) {
-        setState(
-          () => _openError = 'Notification settings could not be opened.',
-        );
+        setState(() => _openError = context.l10n.notificationsOpenFailed);
       }
     } catch (error, stackTrace) {
       FlutterError.reportError(
@@ -194,7 +196,7 @@ class _PreferencesDialogueState extends State<PreferencesDialogue>
         ),
       );
       if (!mounted) return;
-      setState(() => _openError = 'Notification settings could not be opened.');
+      setState(() => _openError = context.l10n.notificationsOpenFailed);
     }
   }
 
@@ -202,8 +204,7 @@ class _PreferencesDialogueState extends State<PreferencesDialogue>
     if (_saving) return;
     if (!_sleepOrdered(_start, _end)) {
       setState(() {
-        _windowError =
-            'The latest time must come after the earliest, on the same day.';
+        _windowError = context.l10n.bedtimeOrderError;
       });
       return;
     }
@@ -218,7 +219,8 @@ class _PreferencesDialogueState extends State<PreferencesDialogue>
         existing.sleepWindowStart == _start &&
         existing.sleepWindowEnd == _end &&
         existing.weekStartsOn == _week &&
-        existing.notificationPermission == permission;
+        existing.notificationPermission == permission &&
+        existing.language == _language;
     if (unchanged) {
       Navigator.of(context).pop(existing);
       return;
@@ -237,13 +239,16 @@ class _PreferencesDialogueState extends State<PreferencesDialogue>
         notificationPermission: permission,
       );
     } else {
-      next = existing.withPreferences(
-        updatedAt: widget.now(),
-        sleepWindowStart: _start,
-        sleepWindowEnd: _end,
-        weekStartsOn: _week,
-        notificationPermission: permission,
-      );
+      final stamped = widget.now();
+      next = existing
+          .withPreferences(
+            updatedAt: stamped,
+            sleepWindowStart: _start,
+            sleepWindowEnd: _end,
+            weekStartsOn: _week,
+            notificationPermission: permission,
+          )
+          .withLanguage(updatedAt: stamped, language: _language);
     }
     setState(() => _saving = true);
     try {
@@ -252,7 +257,7 @@ class _PreferencesDialogueState extends State<PreferencesDialogue>
       if (mounted) {
         setState(() {
           _saving = false;
-          _saveError = 'Settings could not be saved.';
+          _saveError = context.l10n.settingsSaveFailed;
         });
       }
       FlutterError.reportError(
@@ -273,10 +278,11 @@ class _PreferencesDialogueState extends State<PreferencesDialogue>
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final palette = StreakPalette.of(context);
+    final l10n = context.l10n;
     String time(NotificationTime value) =>
         formatTime(context, TimeOfDay(hour: value.hour, minute: value.minute));
     return GlassAlert(
-      title: Text(widget.firstRun ? 'Welcome to Streakme' : 'Settings'),
+      title: Text(widget.firstRun ? l10n.welcomeTitle : l10n.settings),
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -285,24 +291,21 @@ class _PreferencesDialogueState extends State<PreferencesDialogue>
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Text(
-                'Two quick questions, so reminders arrive at the right time.',
+                l10n.welcomeQuestions,
                 style: text.bodyMedium?.copyWith(color: palette.muted),
               ),
             ),
           const SizedBox(height: 12),
-          const _SettingsHeading(
+          _SettingsHeading(
             icon: Icons.bedtime_rounded,
-            title: 'Usual bedtime',
-            help:
-                'When you usually go to bed, from the earliest to the latest. '
-                "If a streak still needs today's check-in, a reminder comes "
-                '10 minutes before each time.',
+            title: l10n.bedtime,
+            help: l10n.bedtimeHelp,
           ),
           Row(
             children: [
               Expanded(
                 child: _TimeTile(
-                  label: 'Earliest',
+                  label: l10n.earliest,
                   value: time(_start),
                   onTap: _saving ? null : () => _pick(true),
                 ),
@@ -310,7 +313,7 @@ class _PreferencesDialogueState extends State<PreferencesDialogue>
               const SizedBox(width: 10),
               Expanded(
                 child: _TimeTile(
-                  label: 'Latest',
+                  label: l10n.latest,
                   value: time(_end),
                   onTap: _saving ? null : () => _pick(false),
                 ),
@@ -319,16 +322,22 @@ class _PreferencesDialogueState extends State<PreferencesDialogue>
           ),
           if (_windowError != null) ErrorText(_windowError!),
           const SizedBox(height: 24),
-          const _SettingsHeading(
+          _SettingsHeading(
             icon: Icons.calendar_view_week_rounded,
-            title: 'Week starts on',
-            help: 'Used to count weekly streaks.',
+            title: l10n.weekStartsOn,
+            help: l10n.weekStartsOnHelp,
           ),
           SegmentedButton<Weekday>(
             showSelectedIcon: false,
-            segments: const [
-              ButtonSegment(value: Weekday.monday, label: Text('Monday')),
-              ButtonSegment(value: Weekday.sunday, label: Text('Sunday')),
+            segments: [
+              ButtonSegment(
+                value: Weekday.monday,
+                label: Text(capitalized(weekdayName(l10n, Weekday.monday))),
+              ),
+              ButtonSegment(
+                value: Weekday.sunday,
+                label: Text(capitalized(weekdayName(l10n, Weekday.sunday))),
+              ),
             ],
             selected: {_week},
             onSelectionChanged: _saving
@@ -339,13 +348,11 @@ class _PreferencesDialogueState extends State<PreferencesDialogue>
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Expanded(
+              Expanded(
                 child: _SettingsHeading(
                   icon: Icons.notifications_rounded,
-                  title: 'Notifications',
-                  help:
-                      'Reminders and quick check-in questions. Turning them '
-                      'on also asks to allow alarms.',
+                  title: l10n.notifications,
+                  help: l10n.notificationsHelp,
                 ),
               ),
               Switch(
@@ -356,12 +363,36 @@ class _PreferencesDialogueState extends State<PreferencesDialogue>
           ),
           if (_readFailed)
             Text(
-              'Notifications could not be read.',
+              l10n.notificationsReadFailed,
               style: text.bodySmall?.copyWith(color: palette.muted),
             ),
           if (_openError != null) ErrorText(_openError!),
           if (_saveError != null) ErrorText(_saveError!),
           if (!widget.firstRun) ...[
+            const SizedBox(height: 24),
+            _SettingsHeading(
+              icon: Icons.translate_rounded,
+              title: l10n.language,
+              help: l10n.languageHelp,
+            ),
+            SegmentedButton<AppLanguage?>(
+              showSelectedIcon: false,
+              segments: [
+                ButtonSegment(value: null, label: Text(l10n.languageSystem)),
+                const ButtonSegment(
+                  value: AppLanguage.en,
+                  label: Text('English'),
+                ),
+                const ButtonSegment(
+                  value: AppLanguage.ru,
+                  label: Text('Русский'),
+                ),
+              ],
+              selected: {_language},
+              onSelectionChanged: _saving
+                  ? null
+                  : (selection) => setState(() => _language = selection.first),
+            ),
             const SizedBox(height: 16),
             TextButton.icon(
               key: const Key('showWelcome'),
@@ -369,7 +400,7 @@ class _PreferencesDialogueState extends State<PreferencesDialogue>
                   ? null
                   : () => Navigator.of(context).push(GreetingPage.route()),
               icon: const Icon(Icons.waving_hand_rounded),
-              label: const Text('Show welcome screen'),
+              label: Text(l10n.showWelcome),
             ),
             const SizedBox(height: 8),
             Text(
@@ -388,10 +419,7 @@ class _PreferencesDialogueState extends State<PreferencesDialogue>
               onPressed: _saving ? null : () => Navigator.of(context).pop(),
             ),
       actions: [
-        FilledButton(
-          onPressed: _saving ? null : _save,
-          child: const Text('Save'),
-        ),
+        FilledButton(onPressed: _saving ? null : _save, child: Text(l10n.save)),
       ],
     );
   }

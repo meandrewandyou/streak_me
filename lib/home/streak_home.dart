@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:streak_me/l10n/l10n.dart';
 import 'package:streak_me/chart/tracked_value_chart.dart';
 import 'package:streak_me/check_in/check_in_display.dart';
 import 'package:streak_me/check_in/log_check_in_form.dart';
@@ -16,7 +17,7 @@ import 'package:streak_me/home/empty_state.dart';
 import 'package:streak_me/home/fill_check_in_button.dart';
 import 'package:streak_me/home/new_streak_button.dart';
 import 'package:streak_me/home/outcome_mark.dart';
-import 'package:streak_me/home/progress_thumbs.dart';
+import 'package:streak_me/home/progress_tile.dart';
 import 'package:streak_me/home/tab_pill.dart';
 import 'package:streak_me/home/today_ring.dart';
 import 'package:streak_me/run/start_run_form.dart';
@@ -66,6 +67,7 @@ class StreakHome extends StatefulWidget {
     this.photoDirectory,
     this.pickCheckInPhoto,
     required this.onTheme,
+    required this.onLanguage,
     this.updateTodayWidget,
   });
 
@@ -82,6 +84,7 @@ class StreakHome extends StatefulWidget {
   final Directory? photoDirectory;
   final PickCheckInPhoto? pickCheckInPhoto;
   final ValueChanged<ThemePreference> onTheme;
+  final ValueChanged<AppLanguage?> onLanguage;
   final UpdateTodayWidget? updateTodayWidget;
 
   @override
@@ -150,6 +153,7 @@ class _StreakHomeState extends State<StreakHome>
         _settingsMissing = false;
         _settingsUnreadable = false;
         widget.onTheme(stored.theme);
+        widget.onLanguage(stored.language);
         return;
       }
       _settings = null;
@@ -229,7 +233,7 @@ class _StreakHomeState extends State<StreakHome>
       await save(next);
     } catch (error, stackTrace) {
       if (mounted && _saveError == null) {
-        setState(() => _saveError = 'Settings could not be saved.');
+        setState(() => _saveError = context.l10n.settingsSaveFailed);
       }
       FlutterError.reportError(
         FlutterErrorDetails(
@@ -254,7 +258,7 @@ class _StreakHomeState extends State<StreakHome>
       await save(next);
     } catch (error, stackTrace) {
       if (mounted && _saveError == null) {
-        setState(() => _saveError = 'Settings could not be saved.');
+        setState(() => _saveError = context.l10n.settingsSaveFailed);
       }
       FlutterError.reportError(
         FlutterErrorDetails(
@@ -282,7 +286,7 @@ class _StreakHomeState extends State<StreakHome>
         await showDialog<void>(
           context: context,
           builder: (context) => GlassAlert(
-            content: const Text('Settings could not be read.'),
+            content: Text(context.l10n.settingsReadFailed),
             actions: [
               leaveIcon(
                 context,
@@ -318,6 +322,7 @@ class _StreakHomeState extends State<StreakHome>
         _settingsUnreadable = false;
       });
       widget.onTheme(saved.theme);
+      widget.onLanguage(saved.language);
       await _publishTodayWidget();
       await _syncNotifications();
     } finally {
@@ -533,7 +538,7 @@ class _StreakHomeState extends State<StreakHome>
       if (mounted) {
         setState(() {
           _hiddenRunId = null;
-          _saveError = 'The streak could not be saved.';
+          _saveError = context.l10n.streakSaveFailed;
         });
       }
       FlutterError.reportError(
@@ -604,7 +609,7 @@ class _StreakHomeState extends State<StreakHome>
           _runs = runs;
           _checkIns = checkIns;
           _load = _HomeLoad.ready;
-          _saveError = 'The streak could not be saved.';
+          _saveError = context.l10n.streakSaveFailed;
         });
         FlutterError.reportError(
           FlutterErrorDetails(
@@ -689,6 +694,7 @@ class _StreakHomeState extends State<StreakHome>
           weekStartsOn: _weekStartsOn(),
         ),
         _settings?.theme ?? systemThemePreference(),
+        _settings?.language,
       );
     } catch (error, stackTrace) {
       FlutterError.reportError(
@@ -733,6 +739,7 @@ class _StreakHomeState extends State<StreakHome>
       plan: plan,
       definitions: _definitions,
       runs: _runs,
+      l10n: localizationsFor(_settings?.language),
     );
   }
 
@@ -877,12 +884,12 @@ class _StreakHomeState extends State<StreakHome>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  _longDate(now).toUpperCase(),
+                  formatToday(context.l10n, now).toUpperCase(),
                   style: text.labelSmall?.copyWith(color: palette.muted),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  _greeting(now),
+                  _greeting(context.l10n, now),
                   style: text.headlineMedium,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -891,7 +898,7 @@ class _StreakHomeState extends State<StreakHome>
             ),
           ),
           GlassIconButton(
-            tooltip: dark ? 'Light theme' : 'Dark theme',
+            tooltip: dark ? context.l10n.lightTheme : context.l10n.darkTheme,
             icon: dark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
             onPressed: canTheme
                 ? () => _saveTheme(
@@ -901,7 +908,7 @@ class _StreakHomeState extends State<StreakHome>
           ),
           const SizedBox(width: 8),
           GlassIconButton(
-            tooltip: 'Settings',
+            tooltip: context.l10n.settings,
             icon: Icons.tune_rounded,
             onPressed: widget.loadSettings == null
                 ? null
@@ -929,10 +936,13 @@ class _StreakHomeState extends State<StreakHome>
               child: TabPill(
                 controller: _tabs,
                 enabled: ready,
-                tabs: const [
-                  (Icons.local_fire_department_rounded, 'Streaks'),
-                  (Icons.bolt_rounded, 'Active'),
-                  (Icons.history_rounded, 'History'),
+                tabs: [
+                  (
+                    Icons.local_fire_department_rounded,
+                    context.l10n.tabStreaks,
+                  ),
+                  (Icons.bolt_rounded, context.l10n.tabActive),
+                  (Icons.history_rounded, context.l10n.tabHistory),
                 ],
                 itemKeys: [null, null, _historyTabKey],
               ),
@@ -949,23 +959,23 @@ class _StreakHomeState extends State<StreakHome>
 
   Widget _waitingBody() {
     if (_load == _HomeLoad.failed) {
-      return const EmptyState(
+      return EmptyState(
         icon: Icons.error_outline_rounded,
         tone: GlassTint.failure,
-        title: 'Something went wrong',
-        message: 'The saved streaks could not be read.',
+        title: context.l10n.loadFailedTitle,
+        message: context.l10n.loadFailedMessage,
       );
     }
-    return const Center(
+    return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SizedBox.square(
+          const SizedBox.square(
             dimension: 28,
             child: CircularProgressIndicator(strokeWidth: 3),
           ),
-          SizedBox(height: 16),
-          Text('Loading streaks'),
+          const SizedBox(height: 16),
+          Text(context.l10n.loadingStreaks),
         ],
       ),
     );
@@ -1054,10 +1064,10 @@ class _StreakHomeState extends State<StreakHome>
         if (definition.deletedAt == null) definition,
     ], _runs);
     if (listed.isEmpty) {
-      return const EmptyState(
+      return EmptyState(
         icon: Icons.local_fire_department_rounded,
-        title: 'No streaks yet',
-        message: 'Tap + to set up your first one.',
+        title: context.l10n.noStreaksTitle,
+        message: context.l10n.noStreaksMessage,
       );
     }
     return _cardList(
@@ -1092,7 +1102,7 @@ class _StreakHomeState extends State<StreakHome>
                     _nameRow(definition.name, text.titleMedium),
                     const SizedBox(height: 2),
                     Text(
-                      describeSchedule(definition.schedule),
+                      describeSchedule(context.l10n, definition.schedule),
                       style: text.bodySmall?.copyWith(color: palette.muted),
                     ),
                   ],
@@ -1100,14 +1110,14 @@ class _StreakHomeState extends State<StreakHome>
               ),
               IconButton(
                 key: ValueKey('edit-${definition.id}'),
-                tooltip: 'Edit',
+                tooltip: context.l10n.edit,
                 onPressed: () => _openEdit(definition),
                 icon: const Icon(Icons.edit_outlined, size: 21),
               ),
               if (!active)
                 IconButton(
                   key: ValueKey('delete-${definition.id}'),
-                  tooltip: 'Delete',
+                  tooltip: context.l10n.delete,
                   onPressed: () => _openDelete(definition),
                   icon: const Icon(Icons.delete_outline_rounded, size: 22),
                 ),
@@ -1116,7 +1126,7 @@ class _StreakHomeState extends State<StreakHome>
           const SizedBox(height: 14),
           Padding(
             padding: const EdgeInsets.only(right: 10),
-            child: StatRow(stats: statsFor(definition, _runs)),
+            child: StatRow(stats: statsFor(context.l10n, definition, _runs)),
           ),
           const SizedBox(height: 14),
           Padding(
@@ -1127,21 +1137,22 @@ class _StreakHomeState extends State<StreakHome>
                   child: Align(
                     alignment: AlignmentDirectional.centerStart,
                     child: endDate == null
-                        ? const StatusPill(
+                        ? StatusPill(
                             icon: Icons.all_inclusive_rounded,
-                            label: openStreak,
+                            label: context.l10n.openStreak,
                           )
-                        : const StatusPill(
+                        : StatusPill(
                             icon: Icons.flag_rounded,
-                            label: sprint,
+                            label: context.l10n.sprint,
                           ),
                   ),
                 ),
                 const SizedBox(width: 8),
+                ?_photoProgressButton(definition),
                 if (active)
-                  const StatusPill(
+                  StatusPill(
                     icon: Icons.bolt_rounded,
-                    label: 'In progress',
+                    label: context.l10n.inProgress,
                     tone: GlassTint.success,
                   )
                 else
@@ -1153,7 +1164,7 @@ class _StreakHomeState extends State<StreakHome>
                       padding: const EdgeInsets.fromLTRB(12, 0, 18, 0),
                     ),
                     icon: const Icon(Icons.play_arrow_rounded),
-                    label: const Text('Start'),
+                    label: Text(context.l10n.start),
                   ),
               ],
             ),
@@ -1180,10 +1191,10 @@ class _StreakHomeState extends State<StreakHome>
     });
     final runs = [for (final (_, run) in active) run];
     if (runs.isEmpty) {
-      return const EmptyState(
+      return EmptyState(
         icon: Icons.bolt_rounded,
-        title: 'Nothing running',
-        message: 'Start one from Streaks and check in here every day.',
+        title: context.l10n.noActiveTitle,
+        message: context.l10n.noActiveMessage,
       );
     }
     return _cardList(
@@ -1229,7 +1240,7 @@ class _StreakHomeState extends State<StreakHome>
                     _nameRow(definition.name, text.titleMedium),
                     const SizedBox(height: 2),
                     Text(
-                      cardSchedule(definition.schedule),
+                      cardSchedule(context.l10n, definition.schedule),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: text.bodySmall?.copyWith(color: palette.muted),
@@ -1244,7 +1255,7 @@ class _StreakHomeState extends State<StreakHome>
               ?_progressIconButton(run),
               IconButton(
                 key: ValueKey('details-${run.id}'),
-                tooltip: 'Details',
+                tooltip: context.l10n.details,
                 onPressed: () => setState(() => _openRunId = run.id),
                 icon: const Icon(Icons.chevron_right_rounded, size: 28),
               ),
@@ -1288,19 +1299,23 @@ class _StreakHomeState extends State<StreakHome>
   String _dayLine(Definition definition, Run run) {
     final today = _today();
     if (isBeforeCalendarDay(today, run.startDate)) {
-      return 'Starts ${formatDate(run.startDate)}';
+      return context.l10n.startsOn(formatDate(context.l10n, run.startDate));
     }
     final weekly = definition.schedule is! DailySchedule;
     final current = weekly
         ? elapsedWeekCount(run.startDate, today, _weekStartsOn())
         : inclusiveDayCount(run.startDate, today);
-    final noun = weekly ? 'Week' : 'Day';
     final goal = run.plannedEndDate ?? definition.endDate;
-    if (goal == null || goal.isBefore(run.startDate)) return '$noun $current';
+    final l10n = context.l10n;
+    if (goal == null || goal.isBefore(run.startDate)) {
+      return weekly ? l10n.weekNumber(current) : l10n.dayNumber(current);
+    }
     final length = weekly
         ? elapsedWeekCount(run.startDate, goal, _weekStartsOn())
         : inclusiveDayCount(run.startDate, goal);
-    return '$noun $current of $length';
+    return weekly
+        ? l10n.weekNumberOf(current, length)
+        : l10n.dayNumberOf(current, length);
   }
 
   Widget _runDetail(Definition definition, Run run) {
@@ -1319,9 +1334,13 @@ class _StreakHomeState extends State<StreakHome>
       goal: goal,
       checkIns: checkIns,
       facts: [
-        ('Type', _kindWord(runKind(run, definition))),
-        ('Started', formatDate(run.startDate)),
-        if (goal != null) ('Goal', formatDate(goal)),
+        (
+          context.l10n.factType,
+          _kindWord(context.l10n, runKind(run, definition)),
+        ),
+        (context.l10n.factStarted, formatDate(context.l10n, run.startDate)),
+        if (goal != null)
+          (context.l10n.factGoal, formatDate(context.l10n, goal)),
       ],
       actions: _runActions(definition, run),
     );
@@ -1355,7 +1374,7 @@ class _StreakHomeState extends State<StreakHome>
           children: [
             GlassIconButton(
               buttonKey: closeKey,
-              tooltip: 'Back',
+              tooltip: context.l10n.back,
               icon: Icons.arrow_back_rounded,
               onPressed: onClose,
             ),
@@ -1372,7 +1391,7 @@ class _StreakHomeState extends State<StreakHome>
               _nameRow(definition.name, text.headlineSmall),
               const SizedBox(height: 4),
               Text(
-                describeSchedule(definition.schedule),
+                describeSchedule(context.l10n, definition.schedule),
                 style: text.bodyMedium?.copyWith(color: palette.muted),
               ),
             ],
@@ -1386,22 +1405,23 @@ class _StreakHomeState extends State<StreakHome>
               StatRow(
                 stats: [
                   (
-                    label: days == 1 ? 'Day' : 'Days',
+                    label: context.l10n.daysLabel(days),
                     value: '$days',
-                    semantics: dayLengthPhrase(days),
+                    semantics: context.l10n.dayCount(days),
                   ),
                   (
-                    label: 'Check-ins',
+                    label: context.l10n.checkIns,
                     value: '${checkIns.length}',
-                    semantics:
-                        '${checkIns.length} ${checkIns.length == 1 ? 'check-in' : 'check-ins'}',
+                    semantics: context.l10n.checkInCount(checkIns.length),
                   ),
                   (
-                    label: 'Goal',
-                    value: goalDays == null ? '∞' : '${goalDays}d',
+                    label: context.l10n.factGoal,
+                    value: goalDays == null
+                        ? '∞'
+                        : context.l10n.daysShort(goalDays),
                     semantics: goalDays == null
-                        ? openStreak
-                        : '${dayLengthPhrase(goalDays)} goal',
+                        ? context.l10n.openStreak
+                        : context.l10n.goalLength(goalDays),
                   ),
                 ],
               ),
@@ -1416,7 +1436,7 @@ class _StreakHomeState extends State<StreakHome>
         const SizedBox(height: 24),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Text('Check-ins', style: text.titleMedium),
+          child: Text(context.l10n.checkIns, style: text.titleMedium),
         ),
         const SizedBox(height: 8),
         GlassCard(
@@ -1425,7 +1445,7 @@ class _StreakHomeState extends State<StreakHome>
               ? Padding(
                   padding: const EdgeInsets.symmetric(vertical: 16),
                   child: Text(
-                    'No check-ins yet.',
+                    context.l10n.noCheckIns,
                     style: text.bodyMedium?.copyWith(color: palette.muted),
                   ),
                 )
@@ -1467,7 +1487,7 @@ class _StreakHomeState extends State<StreakHome>
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        '${capitalized(valueName)} per day',
+                        context.l10n.valuePerDay(capitalized(valueName)),
                         style: text.titleSmall,
                       ),
                     ),
@@ -1494,7 +1514,7 @@ class _StreakHomeState extends State<StreakHome>
     final finite = runKind(run, definition) == RunKind.finite;
     return IconButton(
       key: ValueKey('stop-${run.id}'),
-      tooltip: 'Stop',
+      tooltip: context.l10n.stop,
       onPressed: () => _openStop(definition, run),
       style: IconButton.styleFrom(
         fixedSize: const Size.square(48),
@@ -1517,7 +1537,7 @@ class _StreakHomeState extends State<StreakHome>
     if (waiting != null) {
       return _solidCheckIn(
         run,
-        'See you on ${weekdayName(waiting)}',
+        context.l10n.seeYouOn(waiting.name),
         enabled: false,
       );
     }
@@ -1528,8 +1548,8 @@ class _StreakHomeState extends State<StreakHome>
           !progress.checkInCount &&
           progress.periodRequired > 1;
       final label = counted
-          ? 'Done for today (${progress.periodRequired}/${progress.periodRequired})'
-          : 'Done for today';
+          ? context.l10n.doneForTodayCount(progress.periodRequired)
+          : context.l10n.doneForToday;
       return _solidCheckIn(run, label, enabled: false);
     }
     if (progress.fillsButton) {
@@ -1542,7 +1562,7 @@ class _StreakHomeState extends State<StreakHome>
     }
     return _solidCheckIn(
       run,
-      'Check in',
+      context.l10n.checkIn,
       enabled: true,
       onPressed: () => _openLog(definition, run),
     );
@@ -1589,10 +1609,10 @@ class _StreakHomeState extends State<StreakHome>
       });
     final runs = [for (final (_, run) in indexed) run];
     if (runs.isEmpty) {
-      return const EmptyState(
+      return EmptyState(
         icon: Icons.history_rounded,
-        title: 'Nothing finished yet',
-        message: 'Completed and stopped runs will be kept here.',
+        title: context.l10n.noHistoryTitle,
+        message: context.l10n.noHistoryMessage,
       );
     }
     return _cardList(
@@ -1624,7 +1644,7 @@ class _StreakHomeState extends State<StreakHome>
                 _nameRow(definition.name, text.titleMedium),
                 const SizedBox(height: 2),
                 Text(
-                  _formatRange(run.startDate, run.endedOn!),
+                  _formatRange(context.l10n, run.startDate, run.endedOn!),
                   style: text.bodySmall?.copyWith(color: palette.muted),
                 ),
               ],
@@ -1635,7 +1655,7 @@ class _StreakHomeState extends State<StreakHome>
           ?_progressIconButton(run),
           IconButton(
             key: ValueKey('finished-details-${run.id}'),
-            tooltip: 'Details',
+            tooltip: context.l10n.details,
             onPressed: () => setState(() => _openFinishedRunId = run.id),
             icon: const Icon(Icons.chevron_right_rounded, size: 28),
           ),
@@ -1659,10 +1679,15 @@ class _StreakHomeState extends State<StreakHome>
       tint: _outcomeTint(run),
       status: _finishedOutcome(run),
       facts: [
-        ('Type', _kindWord(runKind(run, definition))),
-        ('Started', formatDate(run.startDate)),
-        if (goal != null) ('Goal', formatDate(goal)),
-        if (endedOn != null) ('Ended', formatDate(endedOn)),
+        (
+          context.l10n.factType,
+          _kindWord(context.l10n, runKind(run, definition)),
+        ),
+        (context.l10n.factStarted, formatDate(context.l10n, run.startDate)),
+        if (goal != null)
+          (context.l10n.factGoal, formatDate(context.l10n, goal)),
+        if (endedOn != null)
+          (context.l10n.factEnded, formatDate(context.l10n, endedOn)),
       ],
     );
   }
@@ -1676,17 +1701,23 @@ class _StreakHomeState extends State<StreakHome>
   Widget _finishedOutcome(Run run) {
     final outcome = run.outcome;
     if (outcome == RunOutcome.succeeded) {
-      return const StatusPill(label: 'Completed', tone: GlassTint.success);
+      return StatusPill(
+        label: context.l10n.outcomeCompleted,
+        tone: GlassTint.success,
+      );
     }
     if (outcome == RunOutcome.failed) {
-      return const StatusPill(label: 'Missed', tone: GlassTint.failure);
+      return StatusPill(
+        label: context.l10n.outcomeMissed,
+        tone: GlassTint.failure,
+      );
     }
     final endedOn = run.endedOn;
     if (outcome != RunOutcome.endedOpen || endedOn == null) {
       return const SizedBox.shrink();
     }
     return StatusPill(
-      label: dayLengthPhrase(inclusiveDayCount(run.startDate, endedOn)),
+      label: context.l10n.dayCount(inclusiveDayCount(run.startDate, endedOn)),
     );
   }
 
@@ -1694,40 +1725,13 @@ class _StreakHomeState extends State<StreakHome>
   Widget? _progressTile(List<CheckIn> checkIns) {
     final pair = firstAndLastCheckInPhotos(checkIns);
     if (pair == null) return null;
-    final text = Theme.of(context).textTheme;
-    final palette = StreakPalette.of(context);
-    final apart = daysApart(pair.earliest, pair.latest);
-    return GlassCard(
+    return ProgressTile(
       key: const Key('firstAndLastPhotos'),
-      tint: GlassTint.success,
-      padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
-      onTap: () => _showProgress(pair),
-      child: Row(
-        children: [
-          ProgressThumbs(
-            earliest: pair.earliest,
-            latest: pair.latest,
-            photoDirectory: widget.photoDirectory,
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Reveal progress so far', style: text.titleSmall),
-                const SizedBox(height: 2),
-                Text(
-                  apart == 0
-                      ? 'First and latest photo'
-                      : 'First and latest photo, ${dayLengthPhrase(apart)} apart',
-                  style: text.bodySmall?.copyWith(color: palette.muted),
-                ),
-              ],
-            ),
-          ),
-          Icon(Icons.auto_awesome_rounded, color: palette.accentInk),
-        ],
-      ),
+      title: context.l10n.progressReveal,
+      earliest: pair.earliest,
+      latest: pair.latest,
+      photoDirectory: widget.photoDirectory,
+      onTap: () => _showProgress(pair, context.l10n.progressSoFar),
     );
   }
 
@@ -1735,28 +1739,108 @@ class _StreakHomeState extends State<StreakHome>
   Widget? _progressIconButton(Run run) {
     final pair = firstAndLastCheckInPhotos(checkInsForRun(run.id, _checkIns));
     if (pair == null) return null;
-    final palette = StreakPalette.of(context);
-    return IconButton(
+    return _sparkleButton(
       key: ValueKey('progress-${run.id}'),
-      tooltip: 'Progress so far',
-      onPressed: () => _showProgress(pair),
+      tooltip: context.l10n.progressSoFar,
+      onPressed: () => _showProgress(pair, context.l10n.progressSoFar),
+    );
+  }
+
+  /// Photo progress for a My Streaks card: the active run, every run, or a
+  /// choice when the two differ.
+  Widget? _photoProgressButton(Definition definition) {
+    final (:current, :allTime) = streakPhotoProgress(
+      definitionId: definition.id,
+      runs: _runs,
+      checkIns: _checkIns,
+    );
+    if (allTime == null) return null;
+    return _sparkleButton(
+      key: ValueKey('photo-progress-${definition.id}'),
+      tooltip: context.l10n.photoProgress,
+      onPressed: () {
+        if (current == null) {
+          _showProgress(allTime, context.l10n.progressAllTime);
+        } else if (current == allTime) {
+          _showProgress(current, context.l10n.progressSoFar);
+        } else {
+          _choosePhotoProgress(current: current, allTime: allTime);
+        }
+      },
+    );
+  }
+
+  Widget _sparkleButton({
+    required Key key,
+    required String tooltip,
+    required VoidCallback onPressed,
+  }) {
+    return IconButton(
+      key: key,
+      tooltip: tooltip,
+      onPressed: onPressed,
       icon: Icon(
         Icons.auto_awesome_rounded,
         size: 22,
-        color: palette.accentInk,
+        color: StreakPalette.of(context).accentInk,
       ),
     );
   }
 
-  Future<void> _showProgress(({CheckIn earliest, CheckIn latest}) pair) {
+  Future<void> _choosePhotoProgress({
+    required PhotoPair current,
+    required PhotoPair allTime,
+  }) async {
+    final wantsCurrent = await showDialog<bool>(
+      context: context,
+      builder: (context) => GlassAlert(
+        title: Text(context.l10n.photoProgress),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 4),
+            ProgressTile(
+              key: const Key('photoProgressCurrent'),
+              title: context.l10n.photoProgressCurrent,
+              earliest: current.earliest,
+              latest: current.latest,
+              photoDirectory: widget.photoDirectory,
+              onTap: () => Navigator.of(context).pop(true),
+            ),
+            const SizedBox(height: 12),
+            ProgressTile(
+              key: const Key('photoProgressAllTime'),
+              title: context.l10n.photoProgressAllTime,
+              earliest: allTime.earliest,
+              latest: allTime.latest,
+              photoDirectory: widget.photoDirectory,
+              onTap: () => Navigator.of(context).pop(false),
+            ),
+          ],
+        ),
+        leadingAction: leaveIcon(
+          context,
+          back: false,
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ),
+    );
+    if (wantsCurrent == null || !mounted) return;
+    await (wantsCurrent
+        ? _showProgress(current, context.l10n.progressSoFar)
+        : _showProgress(allTime, context.l10n.progressAllTime));
+  }
+
+  Future<void> _showProgress(PhotoPair pair, String title) {
     return showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
-      barrierLabel: 'Close',
+      barrierLabel: context.l10n.close,
       barrierColor: Theme.of(context).dialogTheme.barrierColor!,
       transitionDuration: const Duration(milliseconds: 750),
       pageBuilder: (context, animation, secondaryAnimation) {
         return ProgressReveal(
+          title: title,
           animation: animation,
           earliest: pair.earliest,
           latest: pair.latest,
@@ -1777,7 +1861,9 @@ class _StreakHomeState extends State<StreakHome>
       width: 160,
       height: 160,
       fit: BoxFit.cover,
-      semanticLabel: 'Check-in photo, ${formatDate(checkIn.calendarDay)}',
+      semanticLabel: context.l10n.checkInPhoto(
+        formatDate(context.l10n, checkIn.calendarDay),
+      ),
     );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
@@ -1790,13 +1876,13 @@ class _StreakHomeState extends State<StreakHome>
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  formatLongDay(checkIn.calendarDay),
+                  formatLongDay(context.l10n, checkIn.calendarDay),
                   style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
                 ),
               ),
               const SizedBox(width: 8),
               Text(
-                _checkInValue(checkIn, valueName),
+                _checkInValue(context.l10n, checkIn, valueName),
                 style: text.bodyMedium?.copyWith(
                   color: palette.muted,
                   fontWeight: FontWeight.w600,
@@ -1837,16 +1923,20 @@ Definition? _definitionIn(List<Definition> definitions, Run run) {
   return null;
 }
 
-String _kindWord(RunKind kind) {
+String _kindWord(AppLocalizations l10n, RunKind kind) {
   return switch (kind) {
-    RunKind.open => 'Open-ended',
-    RunKind.finite => 'Fixed goal',
+    RunKind.open => l10n.kindOpen,
+    RunKind.finite => l10n.kindFinite,
   };
 }
 
-String _checkInValue(CheckIn checkIn, String? valueName) {
+String _checkInValue(
+  AppLocalizations l10n,
+  CheckIn checkIn,
+  String? valueName,
+) {
   final value = checkIn.value;
-  if (value == null) return 'Done';
+  if (value == null) return l10n.checkInDone;
   if (valueName == null) return '$value';
   return '$value $valueName';
 }
@@ -1856,39 +1946,21 @@ Widget _nameRow(String name, TextStyle? style) {
 }
 
 /// "Mar 2 – Mar 4, 2026", with both years only when they differ.
-String _formatRange(DateTime start, DateTime end) {
-  if (sameCalendarDay(start, end)) return formatDate(end);
-  final from = start.year == end.year ? shortDay(start) : formatDate(start);
-  return '$from – ${formatDate(end)}';
+String _formatRange(AppLocalizations l10n, DateTime start, DateTime end) {
+  if (sameCalendarDay(start, end)) return formatDate(l10n, end);
+  final from = start.year == end.year
+      ? shortDay(l10n, start)
+      : formatDate(l10n, start);
+  return '$from – ${formatDate(l10n, end)}';
 }
 
-/// "Thursday, December 10".
-String _longDate(DateTime date) =>
-    '${weekdayName(Weekday.values[date.weekday - 1])}, '
-    '${_longMonths[date.month - 1]} ${date.day}';
-
-String _greeting(DateTime now) {
+String _greeting(AppLocalizations l10n, DateTime now) {
   final hour = now.hour;
-  if (hour >= 5 && hour < 12) return 'Good morning';
-  if (hour >= 12 && hour < 17) return 'Good afternoon';
-  if (hour >= 17 && hour < 22) return 'Good evening';
-  return 'Good night';
+  if (hour >= 5 && hour < 12) return l10n.greetingMorning;
+  if (hour >= 12 && hour < 17) return l10n.greetingAfternoon;
+  if (hour >= 17 && hour < 22) return l10n.greetingEvening;
+  return l10n.greetingNight;
 }
-
-const _longMonths = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
-];
 
 /// Keeps the scroll offset when a card's space closes.
 ///

@@ -1,8 +1,12 @@
+import 'dart:ui';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:streak_me/l10n/app_localizations.dart';
 import 'package:streak_me/streak/check_in.dart';
 import 'package:streak_me/streak/definition.dart';
 import 'package:streak_me/streak/run.dart';
 import 'package:streak_me/streak/run_progress.dart';
+import 'package:streak_me/ui/streak_copy.dart';
 
 void main() {
   final monday = DateTime.utc(2026, 3, 2);
@@ -458,7 +462,8 @@ void _expect(
   expect(progress.completed, completed);
   expect(progress.goal, goal);
   expect(progress.fraction, closeTo(fraction, 1e-9));
-  expect(progress.semantics, semantics);
+  final l10n = lookupAppLocalizations(const Locale('en'));
+  expect(progressSemantics(l10n, progress), semantics);
 }
 
 RunProgress _progress({

@@ -1,38 +1,47 @@
+import 'package:streak_me/l10n/l10n.dart';
 import 'package:streak_me/streak/definition.dart';
 import 'package:streak_me/streak/run.dart';
 import 'package:streak_me/streak/streak_stats.dart';
 
 typedef StreakStat = ({String label, String value, String semantics});
 
-List<StreakStat> statsFor(Definition definition, List<Run> runs) {
+List<StreakStat> statsFor(
+  AppLocalizations l10n,
+  Definition definition,
+  List<Run> runs,
+) {
   final stats = streakStats(definition.id, [
     for (final run in runs) _countedRun(run),
   ]);
-  return statTiles(stats, outcomes: definition.endDate != null);
+  return statTiles(l10n, stats, outcomes: definition.endDate != null);
 }
 
-List<StreakStat> statTiles(StreakStats stats, {required bool outcomes}) {
+List<StreakStat> statTiles(
+  AppLocalizations l10n,
+  StreakStats stats, {
+  required bool outcomes,
+}) {
   return [
     (
-      label: 'Runs',
+      label: l10n.runsStat,
       value: '${stats.timesStarted}',
-      semantics: 'Started ${_timesPhrase(stats.timesStarted)}',
+      semantics: l10n.startedTimes(stats.timesStarted),
     ),
     (
-      label: 'Best',
-      value: '${stats.longestRun}d',
-      semantics: 'Longest run ${dayLengthPhrase(stats.longestRun)}',
+      label: l10n.bestStat,
+      value: l10n.daysShort(stats.longestRun),
+      semantics: l10n.longestRun(stats.longestRun),
     ),
     if (outcomes) ...[
       (
-        label: 'Wins',
+        label: l10n.winsStat,
         value: '${stats.timesSucceeded}',
-        semantics: 'Succeeded ${_timesPhrase(stats.timesSucceeded)}',
+        semantics: l10n.succeededTimes(stats.timesSucceeded),
       ),
       (
-        label: 'Misses',
+        label: l10n.missesStat,
         value: '${stats.timesFailed}',
-        semantics: 'Missed ${_timesPhrase(stats.timesFailed)}',
+        semantics: l10n.missedTimes(stats.timesFailed),
       ),
     ],
   ];
@@ -54,5 +63,3 @@ StreakRun _countedRun(Run run) {
     startDate: run.startDate,
   );
 }
-
-String _timesPhrase(int count) => '$count ${count == 1 ? 'time' : 'times'}';

@@ -10,6 +10,9 @@ enum NotificationPermission { granted, denied }
 /// system brightness once, and the choice is stored from then on.
 enum ThemePreference { light, dark }
 
+/// A language the app is translated into. The name is its language code.
+enum AppLanguage { en, ru }
+
 /// The one settings record on the device.
 final class Settings {
   Settings._({
@@ -20,6 +23,7 @@ final class Settings {
     required this.weekStartsOn,
     required this.notificationPermission,
     required this.theme,
+    this.language,
   });
 
   final String id;
@@ -29,6 +33,9 @@ final class Settings {
   final Weekday weekStartsOn;
   final NotificationPermission? notificationPermission;
   final ThemePreference theme;
+
+  /// Absent while the app follows the device language.
+  final AppLanguage? language;
 
   /// The first window: 22:00–23:00, with a new id and [updatedAt].
   ///
@@ -70,6 +77,7 @@ final class Settings {
       weekStartsOn: _readWeekStart(map),
       notificationPermission: _readPermission(map),
       theme: _readTheme(map),
+      language: _readLanguage(map),
     );
   }
 
@@ -89,6 +97,7 @@ final class Settings {
       weekStartsOn: weekStartsOn,
       notificationPermission: notificationPermission,
       theme: theme,
+      language: language,
     );
   }
 
@@ -105,6 +114,24 @@ final class Settings {
       weekStartsOn: weekStartsOn,
       notificationPermission: notificationPermission,
       theme: theme,
+      language: language,
+    );
+  }
+
+  /// The same record with a new [language] and [updatedAt].
+  Settings withLanguage({
+    required DateTime updatedAt,
+    required AppLanguage? language,
+  }) {
+    return Settings._(
+      id: id,
+      updatedAt: updatedAt.toUtc(),
+      sleepWindowStart: sleepWindowStart,
+      sleepWindowEnd: sleepWindowEnd,
+      weekStartsOn: weekStartsOn,
+      notificationPermission: notificationPermission,
+      theme: theme,
+      language: language,
     );
   }
 
@@ -116,6 +143,7 @@ final class Settings {
       'sleepWindowEnd': sleepWindowEnd.toJson(),
       'weekStartsOn': weekStartsOn.name,
       'theme': theme.name,
+      if (language != null) 'language': language!.name,
       if (notificationPermission != null)
         'notificationPermission': notificationPermission!.name,
     };
@@ -130,7 +158,8 @@ final class Settings {
       other.sleepWindowEnd == sleepWindowEnd &&
       other.weekStartsOn == weekStartsOn &&
       other.notificationPermission == notificationPermission &&
-      other.theme == theme;
+      other.theme == theme &&
+      other.language == language;
 
   @override
   int get hashCode => Object.hash(
@@ -141,6 +170,7 @@ final class Settings {
     weekStartsOn,
     notificationPermission,
     theme,
+    language,
   );
 }
 
@@ -197,6 +227,14 @@ ThemePreference _readTheme(Map<String, Object?> map) {
   if (value == 'light') return ThemePreference.light;
   if (value == 'dark') return ThemePreference.dark;
   throw const FormatException('theme must be light or dark');
+}
+
+AppLanguage? _readLanguage(Map<String, Object?> map) {
+  if (!map.containsKey('language')) return null;
+  final value = map['language'];
+  if (value == 'en') return AppLanguage.en;
+  if (value == 'ru') return AppLanguage.ru;
+  throw const FormatException('language must be en or ru');
 }
 
 NotificationPermission? _readPermission(Map<String, Object?> map) {
